@@ -1,6 +1,6 @@
 import { sounds } from '../audio/sounds';
 import { game } from '../state';
-import { WEAPONS, TIERS } from '../weapons/definitions';
+import { WEAPONS, KITS } from '../weapons/definitions';
 import type { WeaponKey } from '../weapons/definitions';
 import { updateHUD } from '../ui/hud';
 import { isUsingArmor, cancelArmorUse } from './armor';
@@ -15,7 +15,7 @@ export function switchWeapon(key?: WeaponKey): void {
   if (cancelledArmor) cancelArmorUse();
   else if (game.weapon.switching) return;
 
-  const loadout = TIERS[game.tier].weapons;
+  const loadout = KITS[game.kit].weapons;
   let target: WeaponKey | undefined = key;
   if (!target) {
     // with no key, an armor cancel re-draws the current weapon
@@ -25,7 +25,7 @@ export function switchWeapon(key?: WeaponKey): void {
         ? loadout[1]
         : loadout[0];
   }
-  // only the weapons of the chosen tier can be equipped
+  // only the weapons of the chosen kit can be equipped
   if (!loadout.includes(target)) return;
   if (target === game.currentWeaponKey && !cancelledArmor) return;
 

@@ -3,20 +3,20 @@ import { sounds } from '../audio/sounds';
 export type WeaponKey = 'pistol' | 'ar' | 'sniper';
 export type HitZone = 'head' | 'torso' | 'arm' | 'leg';
 
-// Player tiers: each one is a loadout of a sidearm (slot 1) and a primary (slot 2).
-export type TierKey = 'assault' | 'recon';
+// Player kits: each one is a loadout of a sidearm (slot 1) and a primary (slot 2).
+export type KitKey = 'assault' | 'recon';
 
-export interface TierDefinition {
+export interface KitDefinition {
   name: string;
   desc: string;
   weapons: [WeaponKey, WeaponKey]; // [sidearm, primary]
 }
 
-export const TIERS: Record<TierKey, TierDefinition> = {
+export const KITS: Record<KitKey, KitDefinition> = {
   assault: { name: 'ASSAULT', desc: 'Pistol + Assault Rifle', weapons: ['pistol', 'ar'] },
   recon: { name: 'RECON', desc: 'Pistol + Sniper Rifle', weapons: ['pistol', 'sniper'] },
 };
-export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
+export const KIT_KEYS = Object.keys(KITS) as KitKey[];
 
 export interface RecoilPattern {
   pitch: number;
@@ -35,7 +35,7 @@ export interface WeaponDefinition {
   damage: number;
   recoilKick: number;
   recoilRecovery: number;
-  spread: number;
+  hipSpread: number; // hip-fire spread (total cone width, radians); ADS scales it by adsSpreadMul
   adsFov: number;
   adsSpreadMul: number;
   adsRecoilMul: number;
@@ -69,7 +69,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     damage: 34,
     recoilKick: 0.06,
     recoilRecovery: 8,
-    spread: 0.005,
+    hipSpread: 0.05,
     adsFov: 55,
     adsSpreadMul: 0.25,
     adsRecoilMul: 0.6,
@@ -93,7 +93,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     damage: 34,
     recoilKick: 0.03,
     recoilRecovery: 12,
-    spread: 0.012,
+    hipSpread: 0.08,
     // COD-style assault-rifle scope: the gun stays visible and you look through the scope's
     // eyepiece (adsEyeDist = distance from the eye to the eyepiece lens). ~2.4x zoom.
     adsFov: 35,
@@ -126,7 +126,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     zoneDamage: { head: 100, torso: 65, arm: 30, leg: 30 },
     recoilKick: 0.09,
     recoilRecovery: 6,
-    spread: 0.03, // very inaccurate when hip-fired
+    hipSpread: 0.2, // very inaccurate when hip-fired
     adsFov: 20,
     adsEyeDist: 0.3,
     scoped: true,

@@ -1,6 +1,6 @@
 import { player } from '../entities/player';
 import { game } from '../state';
-import { WEAPONS, TIERS } from '../weapons/definitions';
+import { WEAPONS, KITS } from '../weapons/definitions';
 import { switchWeapon, startReload } from './weapon-actions';
 import { msgEl, showMenu } from '../ui/hud';
 import { useArmor } from './armor';
@@ -68,8 +68,8 @@ document.addEventListener('mousemove', (e: MouseEvent): void => {
 document.addEventListener('keydown', (e: KeyboardEvent): void => {
   const k = e.key.toLowerCase();
   if (k === 'q') switchWeapon();
-  if (k === '1') switchWeapon(TIERS[game.tier].weapons[0]);
-  if (k === '2') switchWeapon(TIERS[game.tier].weapons[1]);
+  if (k === '1') switchWeapon(KITS[game.kit].weapons[0]);
+  if (k === '2') switchWeapon(KITS[game.kit].weapons[1]);
   if (k === '4') useArmor();
   if (
     k === 'r' &&

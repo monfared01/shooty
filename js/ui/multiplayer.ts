@@ -1,5 +1,5 @@
 import { game } from '../state';
-import { msgEl, showMenu, registerMenuHooks, buildTierPicker } from './hud';
+import { msgEl, showMenu, registerMenuHooks, buildKitPicker } from './hud';
 import {
   DEFAULT_MAX_SCORE,
   MAX_PLAYERS,
@@ -261,7 +261,7 @@ function renderModeScreen(m: NetMode): void {
   root.append(
     el('h1', 'mpTitle', modeLabel(m)),
     nameForm,
-    buildTierPicker(),
+    buildKitPicker(),
     cols,
     status,
     button('BACK', 'mpBtn', backToMainMenu),
@@ -324,7 +324,13 @@ function renderRooms(list: HTMLElement, rooms: RoomListing[]): void {
         el(
           'div',
           'mpRoomMeta',
-          r.phase.toUpperCase() + ' · ' + r.players + '/' + r.maxPlayers + ' players · first to ' + r.maxScore,
+          r.phase.toUpperCase() +
+            ' · ' +
+            r.players +
+            '/' +
+            r.maxPlayers +
+            ' players · first to ' +
+            r.maxScore,
         ),
       );
       const full = r.players >= r.maxPlayers;
@@ -425,14 +431,15 @@ function renderLobby(): void {
     col.append(jb);
     cols.append(col);
   });
-  root.append(cols, buildTierPicker());
+  root.append(cols, buildKitPicker());
 
   const actions = el('div', 'mpActions');
   if (s.isHost) {
     const start = button('START MATCH', 'mpBtn primary', () => s.startMatch());
     start.disabled = !canStart(l);
     actions.append(start);
-    if (start.disabled) root.append(el('div', 'mpHint', 'Need at least 2 players, one on each team.'));
+    if (start.disabled)
+      root.append(el('div', 'mpHint', 'Need at least 2 players, one on each team.'));
   } else {
     root.append(el('div', 'mpHint', 'Waiting for the host to start the match…'));
   }
@@ -559,7 +566,11 @@ window.addEventListener('mp:kill', (e: Event) => {
   const d = (e as CustomEvent<KillMsg>).detail;
   updateScoreBar(d.scores);
   const line = el('div', 'mpFeedLine');
-  line.append(nameSpan(playerById(d.killer)), el('span', 'mpArrow', ' ➜ '), nameSpan(playerById(d.victim)));
+  line.append(
+    nameSpan(playerById(d.killer)),
+    el('span', 'mpArrow', ' ➜ '),
+    nameSpan(playerById(d.victim)),
+  );
   feedEl.append(line);
   while (feedEl.childElementCount > FEED_MAX) feedEl.firstElementChild?.remove();
   window.setTimeout(() => line.classList.add('fade'), FEED_MS - 600);
@@ -575,7 +586,11 @@ function teamTable(l: LobbyState, t: TeamId, myId: string): HTMLElement {
     .filter((p) => p.team === t)
     .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
   const head = el('div', 'mpSbRow head');
-  head.append(el('span', 'mpSbName', 'PLAYER'), el('span', 'mpSbNum', 'K'), el('span', 'mpSbNum', 'D'));
+  head.append(
+    el('span', 'mpSbName', 'PLAYER'),
+    el('span', 'mpSbNum', 'K'),
+    el('span', 'mpSbNum', 'D'),
+  );
   box.append(head);
   for (const p of rows) {
     const r = el('div', 'mpSbRow' + (p.id === myId ? ' me' : '') + (p.alive ? '' : ' dead'));

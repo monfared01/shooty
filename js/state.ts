@@ -1,5 +1,5 @@
-import { WEAPONS, TIERS } from './weapons/definitions';
-import type { WeaponKey, TierKey } from './weapons/definitions';
+import { WEAPONS, KITS } from './weapons/definitions';
+import type { WeaponKey, KitKey } from './weapons/definitions';
 
 export interface WeaponState {
   ammo: number;
@@ -18,7 +18,7 @@ export interface WeaponState {
 export interface GameState {
   score: number;
   gameOver: boolean;
-  tier: TierKey;
+  kit: KitKey;
   currentWeaponKey: WeaponKey;
   weapon: WeaponState;
   magAmmo: Record<WeaponKey, number>;
@@ -51,23 +51,23 @@ export function createMagAmmo(): Record<WeaponKey, number> {
   return mags;
 }
 
-const TIER_STORAGE_KEY = 'fps.tier';
+const KIT_STORAGE_KEY = 'fps.kit';
 
-function loadTier(): TierKey {
+function loadKit(): KitKey {
   try {
-    const v = localStorage.getItem(TIER_STORAGE_KEY);
-    if (v && v in TIERS) return v as TierKey;
+    const v = localStorage.getItem(KIT_STORAGE_KEY);
+    if (v && v in KITS) return v as KitKey;
   } catch {
     /* storage unavailable */
   }
   return 'assault';
 }
 
-// The tier is chosen in the menus before a game starts (solo or multiplayer)
-export function setTier(tier: TierKey): void {
-  game.tier = tier;
+// The kit is chosen in the menus before a game starts (solo or multiplayer)
+export function setKit(kit: KitKey): void {
+  game.kit = kit;
   try {
-    localStorage.setItem(TIER_STORAGE_KEY, tier);
+    localStorage.setItem(KIT_STORAGE_KEY, kit);
   } catch {
     /* ignore */
   }
@@ -76,7 +76,7 @@ export function setTier(tier: TierKey): void {
 export const game: GameState = {
   score: 0,
   gameOver: false,
-  tier: loadTier(),
+  kit: loadKit(),
   currentWeaponKey: 'pistol',
   weapon: createWeaponState('pistol'),
   magAmmo: createMagAmmo(),
