@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { scene, camera } from '../core/scene';
+import { camera } from '../core/scene';
 import { raycaster } from '../core/raycaster';
 import { player } from '../entities/player';
+import { killEnemy } from './corpses';
 import { enemies } from '../entities/enemies';
 import { spawnImpact } from '../entities/impacts';
 import { game } from '../state';
@@ -16,12 +17,13 @@ import { registerKill, isUsingArmor } from './armor';
 import { recordShot, getViewAngles, getSpreadScale } from './recoil';
 import { getAds, lerp } from './ads';
 import type { EnemyUserData } from './enemy-ai';
+import { alertEnemy, alertEnemiesNear } from './enemy-ai';
 import { getAvatarHitMeshes } from '../net/remote-players';
 import { mpReportShot, mpRegisterHit } from './mp-game';
 
+const GUNSHOT_HEARING = 14; // enemies this close hear an unsuppressed shot
+
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-// hip-fire spread is a little wider than the base weapon spread
-const HIP_SPREAD_MUL = 1.3;
 
 export function shoot(): void {
   if (game.gameOver || game.weapon.reloading || game.weapon.switching || isUsingArmor()) return;
@@ -52,18 +54,22 @@ export function shoot(): void {
 
   // sound
   weapon.sound();
+  if (game.mode !== 'mp') alertEnemiesNear(camera.position, GUNSHOT_HEARING);
 
   // ray from camera, using the same recoiled view angles the camera shows
   const view = getViewAngles(player.pitch, player.yaw);
-  const direction = new THREE.Vector3(0, 0, -1);
-  direction.applyEuler(new THREE.Euler(view.pitch, view.yaw, 0, 'YXZ'));
-  // add spread: hip fire uses HIP_SPREAD_MUL, aimed shots use the weapon's adsSpreadMul.
+  // add spread: weapon.hipSpread when hip firing, scaled down by adsSpreadMul while aimed.
   // spread widens during sustained fire (less so while aimed).
   const adsT = getAds();
-  const spreadMul = HIP_SPREAD_MUL * lerp(1, weapon.adsSpreadMul, adsT);
-  const spread = weapon.spread * spreadMul * getSpreadScale(game.currentWeaponKey, adsT);
-  direction.x += (Math.random() - 0.5) * spread;
-  direction.y += (Math.random() - 0.5) * spread;
+  const spreadMul = lerp(1, weapon.adsSpreadMul, adsT);
+  const spread = weapon.hipSpread * spreadMul * getSpreadScale(game.currentWeaponKey, adsT);
+  // offset in view space (before rotating) so the spread is centred on the crosshair
+  const direction = new THREE.Vector3(
+    (Math.random() - 0.5) * spread,
+    (Math.random() - 0.5) * spread,
+    -1,
+  );
+  direction.applyEuler(new THREE.Euler(view.pitch, view.yaw, 0, 'YXZ'));
   direction.normalize();
 
   // the kick for this shot applies after its ray, so the crosshair was on target
@@ -99,12 +105,14 @@ export function shoot(): void {
       const zone = (hit.object.userData.zone as HitZone | undefined) || 'torso';
       mpRegisterHit(playerId, zoneDamage(weapon, zone));
     }
-    const enemy = mp ? undefined : hit.object.userData.enemyRef as THREE.Group | undefined;
+    const enemy = mp ? undefined : (hit.object.userData.enemyRef as THREE.Group | undefined);
     if (enemy && !(enemy.userData as EnemyUserData).dead) {
       const eu = enemy.userData as EnemyUserData;
       const zone = (hit.object.userData.zone as HitZone | undefined) || 'torso';
-      eu.hp -= zoneDamage(weapon, zone);
+      const dealt = zoneDamage(weapon, zone);
+      eu.hp -= dealt;
       eu.hitFlash = 0.1;
+      alertEnemy(enemy);
       const isKill = eu.hp <= 0;
       showHitMarker(isKill);
       if (isKill) {
@@ -112,9 +120,14 @@ export function shoot(): void {
         // capture position before the enemy leaves the scene
         registerKill(enemy.position.clone());
         sounds.kill();
-        scene.remove(enemy);
         const idx = enemies.indexOf(enemy);
         if (idx !== -1) enemies.splice(idx, 1);
+        killEnemy(enemy, {
+          dir: direction.clone(),
+          damage: dealt,
+          point: hit.point.clone(),
+          object: hit.object,
+        });
         game.score += 25;
         updateHUD();
         if (enemies.length === 0) setTimeout(spawnEnemies, 600);

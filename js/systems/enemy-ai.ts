@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { scene, camera } from '../core/scene';
+import { camera } from '../core/scene';
 import { raycaster } from '../core/raycaster';
 import { player } from '../entities/player';
 import { enemies, spawnEnemies } from '../entities/enemies';
 import { game } from '../state';
 import { sounds } from '../audio/sounds';
-import { updateHUD, dmgFlashEl } from '../ui/hud';
+import { updateHUD, dmgFlashEl, showDamageDirection } from '../ui/hud';
 import { collidesWithWall, getGroundHeight } from '../world/collision';
 import { wallGroup, platform } from '../world/map';
 import { endGame } from './game-flow';
+import { killEnemy } from './corpses';
 import { solveArm, lookQuat } from './enemy-rig';
 
+import { MAP_SIZE } from '../config/constants';
 import { LEG, ARM } from '../models/characters/enemy';
 
 // Eye lenses on the goggles (userData.eyes)
@@ -33,6 +35,16 @@ export interface EnemyUserData {
   velY?: number;
   hitFlash: number;
   dead?: boolean;
+  alert: boolean; // aware of the player (otherwise idles / wanders)
+  awareness: number; // 0..1, fills while the player is in view
+  canSee: boolean;
+  losT: number;
+  lostT: number; // seconds since the player was last seen
+  lastSeen: THREE.Vector3;
+  idleT: number;
+  idleWalk: boolean;
+  wanderYaw: number;
+  lookPhase: number;
   aimBlend: number;
   sinceShot: number;
   recoilT: number;
@@ -94,7 +106,8 @@ const SHOT_WINDOW = 1.5; // stays shouldered this long after a shot
 const AIM_BLEND_RATE = 8; // 1 - exp(-rate * dt): settles in ~0.25 s
 
 // Rifle poses
-const AIM_PITCH_MAX = 0.61; // +-35 degrees
+const AIM_PITCH_MAX = 0.61; // 35 degrees down at most
+const AIM_PITCH_UP_MAX = 0.1; // ...but never more than ~6 degrees up
 const LOW_PITCH = -0.44; // muzzle 25 degrees down in low ready
 const TORSO_TURN = -0.44; // shooter's stance: torso turned 25 degrees to the right
 const HEAD_YAW_MAX = 1.047; // +-60 degrees
@@ -251,7 +264,7 @@ export function poseUpper(e: THREE.Group, dt: number, camG: THREE.Vector3): void
   const pitchA = THREE.MathUtils.clamp(
     Math.atan2(dA.y, Math.hypot(dA.x, dA.z)),
     -AIM_PITCH_MAX,
-    AIM_PITCH_MAX,
+    AIM_PITCH_UP_MAX,
   );
   const fAim = new THREE.Vector3(
     Math.sin(yawA) * Math.cos(pitchA),
@@ -293,7 +306,8 @@ export function poseUpper(e: THREE.Group, dt: number, camG: THREE.Vector3): void
   armIK(u.armL, u.elbowL, u.handL, gL, POLE_LOW_L.clone().lerp(POLE_AIM_L, b), gunQ);
 }
 
-function damagePlayer(amount: number): void {
+function damagePlayer(amount: number, from: THREE.Vector3): void {
+  showDamageDirection(from);
   player.hp = Math.max(0, player.hp - amount);
   dmgFlashEl.style.opacity = '1';
   setTimeout(() => (dmgFlashEl.style.opacity = '0'), 120);
@@ -308,6 +322,19 @@ export function triggerShotFx(e: THREE.Group): void {
   u.sinceShot = 0;
   u.recoilT = RECOIL_TIME;
   u.flashT = FLASH_TIME;
+  e.userData.lastShotAt = performance.now() / 1000; // minimap reveal
+}
+
+// True when no wall or platform lies between the enemy's muzzle and the player's eye.
+export function hasClearShot(enemy: THREE.Group): boolean {
+  const from = enemy.position.clone();
+  from.y += 1.2;
+  const toEye = camera.position.clone().sub(from);
+  const dist = toEye.length();
+  raycaster.set(from, toEye.normalize());
+  raycaster.far = dist;
+  const hits = raycaster.intersectObjects([...wallGroup.children, platform], false);
+  return !(hits.length > 0 && hits[0]!.distance < dist - 0.5);
 }
 
 // Hitscan: the shot resolves immediately. Walls block it; otherwise it hits
@@ -337,7 +364,82 @@ export function enemyShoot(enemy: THREE.Group): void {
 
   const along = eye.clone().sub(from).dot(dir);
   const missDist = eye.clone().sub(from).sub(dir.clone().multiplyScalar(along)).length();
-  if (along > 0 && missDist < PLAYER_HIT_RADIUS) damagePlayer(10);
+  if (along > 0 && missDist < PLAYER_HIT_RADIUS) damagePlayer(10, enemy.position);
+}
+
+// ---- perception ----
+const SIGHT_RANGE = 24; // how far an unalerted enemy can spot the player
+const FOV_COS = Math.cos(THREE.MathUtils.degToRad(55)); // 110 degree view cone
+const NOTICE_NEAR = 4.5; // closer than this they notice you from any angle
+const LOSE_TIME = 7; // alerted enemies give up searching after this long
+const SEARCH_REACHED = 1.2;
+const IDLE_SPEED = 0.45; // wander speed relative to full speed
+const MAP_LIMIT = MAP_SIZE / 2 - 1.5;
+
+const _dir = new THREE.Vector3();
+
+// Puts an enemy into combat mode, aware of where the player is right now.
+export function alertEnemy(e: THREE.Group): void {
+  const u = e.userData as EnemyUserData;
+  if (u.dead) return;
+  if (!u.alert) u.shootTimer = Math.max(u.shootTimer, 0.5 + Math.random() * 0.5); // reaction time
+  u.alert = true;
+  u.awareness = 1;
+  u.lostT = 0;
+  u.canSee = true;
+  u.lastSeen.copy(camera.position);
+}
+
+// A loud noise (a gunshot) alerts everyone within earshot.
+export function alertEnemiesNear(pos: THREE.Vector3, radius: number): void {
+  for (const e of enemies) {
+    if (Math.hypot(e.position.x - pos.x, e.position.z - pos.z) < radius) alertEnemy(e);
+  }
+}
+
+function canSeePlayer(
+  e: THREE.Group,
+  u: EnemyUserData,
+  dist: number,
+  toPlayer: THREE.Vector3,
+): boolean {
+  if (dist > SIGHT_RANGE) return false;
+  if (!u.alert && dist >= NOTICE_NEAR) {
+    // unaware enemies only see what is inside their view cone
+    const facing = toPlayer.x * Math.sin(e.rotation.y) + toPlayer.z * Math.cos(e.rotation.y);
+    if (facing < FOV_COS) return false;
+  }
+  return hasClearShot(e);
+}
+
+function turnTo(e: THREE.Group, angle: number, rate: number, dt: number): number {
+  let diff = angle - e.rotation.y;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  e.rotation.y += diff * Math.min(1, dt * rate);
+  return diff;
+}
+
+// Moves toward (dx, dz), sliding along walls. Careful movers also refuse ledges.
+function moveEnemy(e: THREE.Group, dx: number, dz: number, careful: boolean): boolean {
+  const nx = e.position.x + dx;
+  const nz = e.position.z + dz;
+  const ok = (x: number, z: number): boolean =>
+    !collidesWithWall(x, z, 0.5, e.position.y) &&
+    (!careful ||
+      (Math.abs(x) < MAP_LIMIT &&
+        Math.abs(z) < MAP_LIMIT &&
+        Math.abs(getGroundHeight(x, z) - e.position.y) < 0.35));
+  let moved = false;
+  if (ok(nx, e.position.z)) {
+    e.position.x = nx;
+    moved = true;
+  }
+  if (ok(e.position.x, nz)) {
+    e.position.z = nz;
+    moved = true;
+  }
+  return moved;
 }
 
 export function updateEnemies(dt: number): void {
@@ -348,30 +450,90 @@ export function updateEnemies(dt: number): void {
     const dist = toPlayer.length();
     toPlayer.normalize();
 
-    const targetAngle = Math.atan2(toPlayer.x, toPlayer.z);
-    let angleDiff = targetAngle - e.rotation.y;
-    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-    e.rotation.y += angleDiff * Math.min(1, dt * 6);
-
-    // Stop and shoot for 0.6-1.2 s once inside HOLD_RANGE, then keep closing in.
-    if (dist > HOLD_RESET) u.engaged = false;
-    if (!u.engaged && dist < HOLD_RANGE) {
-      u.engaged = true;
-      u.holdT = 0.6 + Math.random() * 0.6;
+    // ---- perception (line of sight is re-checked a few times a second) ----
+    u.losT -= dt;
+    if (u.losT <= 0) {
+      u.losT = 0.15;
+      u.canSee = canSeePlayer(e, u, dist, toPlayer);
     }
-    const holding = u.holdT > 0;
-    if (holding) u.holdT -= dt;
+    if (u.canSee) {
+      if (!u.alert) {
+        u.awareness = Math.min(1, u.awareness + dt * 2.5 * (1.2 - dist / SIGHT_RANGE));
+        if (u.awareness >= 1) alertEnemy(e);
+      } else {
+        u.lastSeen.copy(camera.position);
+        u.lostT = 0;
+      }
+    } else if (u.alert) {
+      u.lostT += dt;
+      if (u.lostT > LOSE_TIME) {
+        u.alert = false;
+        u.awareness = 0;
+        u.idleT = 0;
+      }
+    } else {
+      u.awareness = Math.max(0, u.awareness - dt * 0.4);
+    }
 
     const startX = e.position.x;
     const startZ = e.position.z;
-    if (!holding && dist > ADVANCE_STOP) {
-      const speed = u.speed * dt;
-      const nx = e.position.x + toPlayer.x * speed;
-      const nz = e.position.z + toPlayer.z * speed;
-      if (!collidesWithWall(nx, e.position.z, 0.5, e.position.y)) e.position.x = nx;
-      if (!collidesWithWall(e.position.x, nz, 0.5, e.position.y)) e.position.z = nz;
+    let holding = false;
+    const engagedNow = u.alert && u.canSee;
+
+    if (u.alert) {
+      // Face and approach the player, or the last place they were seen.
+      const tgt = u.canSee ? camera.position : u.lastSeen;
+      _dir.set(tgt.x - e.position.x, 0, tgt.z - e.position.z);
+      const tdist = _dir.length();
+      _dir.normalize();
+      turnTo(e, Math.atan2(_dir.x, _dir.z), 6, dt);
+
+      if (engagedNow) {
+        // Stop and shoot for 0.6-1.2 s once inside HOLD_RANGE, then keep closing in.
+        if (dist > HOLD_RESET) u.engaged = false;
+        if (!u.engaged && dist < HOLD_RANGE) {
+          u.engaged = true;
+          u.holdT = 0.6 + Math.random() * 0.6;
+        }
+        holding = u.holdT > 0;
+        if (holding) u.holdT -= dt;
+        if (!holding && dist > ADVANCE_STOP) {
+          moveEnemy(e, _dir.x * u.speed * dt, _dir.z * u.speed * dt, false);
+        }
+      } else {
+        u.engaged = false;
+        u.holdT = 0;
+        if (tdist > SEARCH_REACHED) {
+          moveEnemy(e, _dir.x * u.speed * dt, _dir.z * u.speed * dt, false);
+        }
+      }
+    } else {
+      // Unaware: stand around, look about, and wander slowly.
+      u.engaged = false;
+      u.holdT = 0;
+      u.idleT -= dt;
+      if (u.idleT <= 0) {
+        u.idleWalk = Math.random() < 0.55;
+        u.idleT = 2 + Math.random() * 3;
+        u.wanderYaw = e.rotation.y + (Math.random() - 0.5) * 2.4;
+      }
+      const diff = turnTo(e, u.wanderYaw, 2.5, dt);
+      if (u.idleWalk && Math.abs(diff) < 0.5) {
+        const sp = u.speed * IDLE_SPEED * dt;
+        const blockedMove = !moveEnemy(
+          e,
+          Math.sin(e.rotation.y) * sp,
+          Math.cos(e.rotation.y) * sp,
+          true,
+        );
+        if (blockedMove) {
+          u.idleT = 0.4 + Math.random() * 0.6;
+          u.idleWalk = false;
+          u.wanderYaw = e.rotation.y + Math.PI * (0.6 + Math.random() * 0.8);
+        }
+      }
     }
+
     // Gravity: fall when walking off an edge, snap up ramps.
     const groundY = getGroundHeight(e.position.x, e.position.z);
     let vy = u.velY ?? 0;
@@ -393,13 +555,13 @@ export function updateEnemies(dt: number): void {
     u.sinceShot += dt;
     u.recoilT -= dt;
     u.flashT -= dt;
-    if (dist < SHOOT_RANGE && u.shootTimer <= 0) {
+    if (engagedNow && dist < SHOOT_RANGE && u.shootTimer <= 0 && hasClearShot(e)) {
       u.shootTimer = 1.2 + Math.random() * 1.5;
       enemyShoot(e);
       for (const eye of u.eyes) eye.material.color.setHex(0xff8800);
       setTimeout(() => {
         const eu = e.userData as EnemyUserData;
-        if (e.userData && eu.eyes) {
+        if (e.userData && eu.eyes && !eu.dead) {
           for (const eye of eu.eyes) eye.material.color.setHex(0xff2020);
         }
       }, 150);
@@ -407,21 +569,32 @@ export function updateEnemies(dt: number): void {
 
     // Shouldered when in range and about to shoot, shooting, or holding position.
     const aiming =
-      dist < SHOOT_RANGE && (holding || u.shootTimer < SHOOT_SOON || u.sinceShot < SHOT_WINDOW);
+      engagedNow &&
+      dist < SHOOT_RANGE &&
+      (holding || u.shootTimer < SHOOT_SOON || u.sinceShot < SHOT_WINDOW);
     u.aimBlend += ((aiming ? 1 : 0) - u.aimBlend) * (1 - Math.exp(-dt * AIM_BLEND_RATE));
 
     animateWalk(e, dt, dt > 0 ? covered / dt : 0, dist);
 
-    const camG = new THREE.Vector3()
-      .subVectors(camera.position, e.position)
-      .applyAxisAngle(AXIS_Y, -e.rotation.y);
+    // Target point in the enemy's own frame: the player (or last sighting) when alert.
+    const camG = new THREE.Vector3();
+    if (u.alert) {
+      camG
+        .subVectors(u.canSee ? camera.position : u.lastSeen, e.position)
+        .applyAxisAngle(AXIS_Y, -e.rotation.y);
+    } else {
+      // Unaware: eyes sweep slowly left and right ahead of them.
+      u.lookPhase += dt * 0.7;
+      camG.set(Math.sin(u.lookPhase) * 2.2, 1.4, 5);
+    }
     poseUpper(e, dt, camG);
 
     u.muzzleFlash.visible = u.flashT > 0;
     if (u.muzzleFlash.visible) u.muzzleFlash.scale.setScalar(0.8 + Math.random() * 0.4);
 
-    if (dist < 1.3) {
+    if (u.alert && dist < 1.3) {
       player.hp = Math.max(0, player.hp - 15 * dt * 4);
+      showDamageDirection(e.position);
       dmgFlashEl.style.opacity = '0.7';
       setTimeout(() => (dmgFlashEl.style.opacity = '0'), 80);
       updateHUD();
@@ -439,7 +612,7 @@ export function updateEnemies(dt: number): void {
     }
 
     if (u.hp <= 0) {
-      scene.remove(e);
+      killEnemy(e);
       const idx = enemies.indexOf(e);
       if (idx !== -1) enemies.splice(idx, 1);
       game.score += 25;

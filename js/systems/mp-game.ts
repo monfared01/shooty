@@ -1,15 +1,24 @@
 import * as THREE from 'three';
 import { scene, camera } from '../core/scene';
 import { player } from '../entities/player';
+import { clearCorpses } from './corpses';
 import { enemies } from '../entities/enemies';
 import { clearImpacts } from '../entities/impacts';
 import { game, createWeaponState, createMagAmmo } from '../state';
 import { sounds } from '../audio/sounds';
 import { setActiveWeaponModel } from '../models/weapons/viewmodel';
-import { updateHUD, dmgFlashEl, showHitMarker, showMenu } from '../ui/hud';
+import {
+  updateHUD,
+  dmgFlashEl,
+  showDamageDirection,
+  clearDamageDirections,
+  showHitMarker,
+  showMenu,
+} from '../ui/hud';
 import { collidesWithWall } from '../world/collision';
 import { PLATFORM_H } from '../config/constants';
 import { input } from './input';
+import { startDeathCam, updateDeathCam, resetDeathCam } from './death-cam';
 import { resetArmor, cancelArmorUse } from './armor';
 import {
   STATE_HZ,
@@ -28,6 +37,7 @@ import {
   teleportAvatar,
   avatarShot,
   avatarDamaged,
+  getAvatarPosition,
   getAvatarTeam,
 } from '../net/remote-players';
 
@@ -162,9 +172,7 @@ function setDead(): void {
   input.mouseDown = false;
   input.adsHeld = false;
   cancelArmorUse();
-  // slump: camera drops and rolls a little
-  camera.position.y = Math.max(player.pos.y - EYE + 0.4, 0.4);
-  camera.rotation.z = 0.5;
+  startDeathCam();
   showDeathOverlay();
 }
 
@@ -177,7 +185,10 @@ function flashDamage(): void {
 
 function myIndexInTeam(s: Session, team: TeamId): number {
   const mates = s.lobby.players.filter((p) => p.team === team);
-  return Math.max(0, mates.findIndex((p) => p.id === s.myId));
+  return Math.max(
+    0,
+    mates.findIndex((p) => p.id === s.myId),
+  );
 }
 
 function syncAvatars(s: Session): void {
@@ -215,6 +226,8 @@ function bind(s: Session): void {
       if (m.target === s.myId) {
         player.hp = m.hp;
         flashDamage();
+        const from = getAvatarPosition(m.attacker);
+        if (from) showDamageDirection(from);
         sounds.damage();
         updateHUD();
       } else {
@@ -240,6 +253,7 @@ function bind(s: Session): void {
       if (m.id === s.myId) {
         dead = false;
         hideDeathOverlay();
+        resetDeathCam();
         placePlayer(m.x, m.y, m.z, m.yaw);
         player.hp = player.maxHp;
         refillWeapons();
@@ -274,6 +288,7 @@ export function startMultiplayerMatch(s: Session): void {
   // solo enemies out
   for (const e of enemies) scene.remove(e);
   enemies.length = 0;
+  clearCorpses();
 
   // reset the local player
   game.currentWeaponKey = 'pistol';
@@ -287,6 +302,7 @@ export function startMultiplayerMatch(s: Session): void {
   player.hp = player.maxHp;
   dead = false;
   hideDeathOverlay();
+  resetDeathCam();
   sendAcc = 0;
   moveSeen = false;
   sprintSeen = false;
@@ -319,6 +335,7 @@ export function stopMultiplayerMatch(): void {
   unsubs = [];
   clearAvatars();
   hideDeathOverlay();
+  resetDeathCam();
   dead = false;
   if (game.mode === 'mp' && session) freezeWorld();
   session = null;
@@ -341,6 +358,7 @@ export function leaveMultiplayer(): void {
   player.hp = player.maxHp;
   camera.rotation.z = 0;
   dmgFlashEl.style.opacity = '0';
+  clearDamageDirections();
   document.exitPointerLock();
   updateHUD();
   showMenu();
@@ -352,6 +370,7 @@ export function updateMultiplayer(dt: number): void {
   if (!s) return;
 
   updateAvatars(dt);
+  if (dead) updateDeathCam(dt);
 
   // infer motion from travelled distance so ESC / dead states need no special casing
   if (dt > 0) {

@@ -1,19 +1,45 @@
 import { player } from '../entities/player';
 import { game, createWeaponState, createMagAmmo } from '../state';
 import { setActiveWeaponModel } from '../models/weapons/viewmodel';
+import { clearCorpses, updateCorpses } from './corpses';
+import { updateImpacts } from './projectiles';
+import { input } from './input';
+import { startDeathCam, updateDeathCam, resetDeathCam } from './death-cam';
 import { spawnEnemies } from '../entities/enemies';
 import { clearImpacts } from '../entities/impacts';
 import { updateHUD, msgEl, showMenu } from '../ui/hud';
 import { resetArmor, cancelArmorUse } from './armor';
 
+const DEATH_MENU_DELAY = 3; // seconds of watching yourself fall before the menu appears
+let deathTimer = -1; // < 0 when not dying
+
 export function endGame(): void {
+  if (game.gameOver) return;
   cancelArmorUse();
-  game.gameOver = true;
-  document.exitPointerLock();
-  showMenu();
+  input.mouseDown = false;
+  input.adsHeld = false;
+  game.gameOver = true; // freezes input / shooting; update.ts keeps running the death sequence
+  deathTimer = 0;
+  startDeathCam();
+}
+
+// Per frame while game.gameOver in solo mode: the player falls, then the menu shows.
+export function updateDeathSequence(dt: number): void {
+  if (deathTimer < 0) return;
+  updateDeathCam(dt);
+  updateCorpses(dt);
+  updateImpacts(dt);
+  deathTimer += dt;
+  if (deathTimer >= DEATH_MENU_DELAY) {
+    deathTimer = -1;
+    document.exitPointerLock();
+    showMenu();
+  }
 }
 
 export function resetGame(): void {
+  deathTimer = -1;
+  resetDeathCam();
   player.pos.set(0, 1.6, 0);
   player.velY = 0;
   player.onGround = true;
@@ -32,6 +58,7 @@ export function resetGame(): void {
   game.score = 0;
   game.armor = 2;
   game.gameOver = false;
+  clearCorpses();
   spawnEnemies();
   updateHUD();
 }

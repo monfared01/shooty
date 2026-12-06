@@ -39,6 +39,19 @@ export function createEnemy(x: number, z: number, y: number = 0): THREE.Group {
   group.userData.headYaw = 0;
   group.userData.headPitch = 0;
 
+  // Perception: enemies start unaware, facing a random way, and wander.
+  group.rotation.y = Math.random() * Math.PI * 2;
+  group.userData.alert = false;
+  group.userData.awareness = 0;
+  group.userData.canSee = false;
+  group.userData.losT = Math.random() * 0.15;
+  group.userData.lostT = 0;
+  group.userData.lastSeen = new THREE.Vector3();
+  group.userData.idleT = Math.random() * 2;
+  group.userData.idleWalk = false;
+  group.userData.wanderYaw = group.rotation.y;
+  group.userData.lookPhase = Math.random() * Math.PI * 2;
+
   return group;
 }
 
