@@ -1,9 +1,9 @@
 import { input } from './input';
 import { game } from '../state';
 import { isUsingArmor } from './armor';
+import { WEAPONS } from '../weapons/definitions';
 
 // Aim-down-sights blend: 0 = hip, 1 = fully aimed.
-const ADS_SPEED = 12; // exponential approach rate (per second)
 let adsT = 0;
 
 export const HIP_FOV = 75;
@@ -24,7 +24,7 @@ export function updateAds(dt: number): number {
     input.adsHeld = false;
   }
   const target = input.adsHeld ? 1 : 0;
-  adsT += (target - adsT) * (1 - Math.exp(-ADS_SPEED * dt));
+  adsT += (target - adsT) * (1 - Math.exp(-WEAPONS[game.currentWeaponKey].adsSpeed * dt));
   if (Math.abs(target - adsT) < 1e-3) adsT = target;
   return adsT;
 }

@@ -152,7 +152,7 @@ function attachLan(server: ViteDevServer | PreviewServer, httpServer: HttpServer
   else httpServer.once('listening', printUrls);
 }
 
-export function lanPlugind(): Plugin {
+export function lanPlugin(): Plugin {
   return {
     name: 'tfps-lan',
     configureServer(server) {

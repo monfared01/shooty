@@ -15,8 +15,8 @@ export interface ScopeSway {
 
 const overlayEl = document.getElementById('scopeOverlay') as HTMLElement;
 
-const SCOPE_FADE_START = 0.85; // overlay starts fading in at this ADS blend
-const GUN_HIDE_AT = 0.99; // viewmodel hidden once the scope is fully shown
+const SCOPE_FADE_START = 0.75; // overlay starts fading in at this ADS blend
+const GUN_HIDE_AT = 0.85; // viewmodel hidden once the scope is fully shown
 const SWAY_AMP = 0.0015; // rad, peak breathing sway while scoped
 
 let adsNow = 0; // last ADS blend seen by updateScope
@@ -57,7 +57,7 @@ export function updateScope(adsT: number): void {
     !game.weapon.reloading &&
     !game.weapon.switching;
 
-  setOverlay(active ? smoothstep(SCOPE_FADE_START, 1, adsT) : 0);
+  setOverlay(active ? smoothstep(SCOPE_FADE_START, GUN_HIDE_AT, adsT) : 0);
 
   if (active && adsT >= GUN_HIDE_AT) gunGroup.visible = false;
   else if (!active || adsT < SCOPE_FADE_START) gunGroup.visible = true;

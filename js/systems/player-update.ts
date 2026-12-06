@@ -101,8 +101,8 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   // scoped weapons: modest zoom while the gun comes up, then the scope zoom once the eyepiece is at the eye
   let fov: number;
   if (weapon.scoped) {
-    const p = Math.min(1, adsT / 0.65);
-    const z = Math.min(1, Math.max(0, (adsT - 0.6) / 0.4));
+    const p = Math.min(1, adsT / 0.5);
+    const z = Math.min(1, Math.max(0, (adsT - 0.4) / 0.35));
     const zs = z * z * (3 - 2 * z);
     fov = lerp(lerp(HIP_FOV, weapon.adsFov, p), weapon.scopeFov as number, zs);
   } else {

@@ -50,6 +50,9 @@ const ADS_DEFAULT: Record<WeaponKey, AdsDefault> = {
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)
 let sprintT = 0;
 
+const EYE_RIM_BACK = 0.005; // eyepiece bell rim sits this far behind the lens (sniper.ts)
+const EYE_LENS_R = 0.021; // keep in sync with the eye lens in models/weapons/sniper.ts
+
 function smooth(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -123,9 +126,27 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   // sniper: phase 1 (adsT 0..0.65) raises the gun to the eye, phase 2 pushes the eyepiece right up
   // to the camera as the full-screen scope fades in (see ui/scope.ts)
   const sniper = WEAPONS[key].scoped === true;
-  const poseT = sniper ? smooth(0, 0.65, adsT) : adsT;
+  const poseT = sniper ? smooth(0, 0.5, adsT) : adsT;
   if (eyepiece && eyeDist) {
-    const d = sniper ? lerp(eyeDist, 0.03, smooth(0.6, 1, adsT)) : eyeDist;
+    // end distance: the eyepiece lens (radius EYE_LENS_R) fills exactly the overlay window
+    // (86vh diameter, see #scopeWindow) at the full scope FOV, so the hand-off is seamless
+    const fovRad = ((WEAPONS[key].scopeFov ?? 12) * Math.PI) / 180;
+    // (the rim of the eyepiece bell sits EYE_RIM_BACK behind the lens)
+    const dEnd = EYE_LENS_R / (0.86 * Math.tan(fovRad / 2)) - EYE_RIM_BACK;
+    const approach = smooth(0.4, 0.75, adsT);
+    const d = sniper ? lerp(eyeDist, dEnd, approach) : eyeDist;
+    // the scope tube / objective would otherwise be a narrower aperture than the eyepiece and
+    // show up as a smaller circle: flare them outwards while the eye closes in
+    const flare = model.userData.scopeFlare as
+      | { obj: THREE.Object3D; axis: 'y' | 'z' }[]
+      | undefined;
+    if (sniper && flare) {
+      const k = lerp(1, 6, approach);
+      for (const f of flare) {
+        if (f.axis === 'y') f.obj.scale.set(k, 1, k);
+        else f.obj.scale.set(k, k, 1);
+      }
+    }
     adsZ = -d - eyepiece.position.z;
   }
   // recoil kick on the viewmodel is 40% weaker while aimed

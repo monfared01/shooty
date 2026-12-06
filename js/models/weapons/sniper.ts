@@ -126,13 +126,19 @@ export function buildSniper(): THREE.Group {
   objLens.rotation.y = Math.PI;
   objLens.position.set(0, SCOPE_Y, OBJ_LENS_Z);
   g.add(objLens);
-  const eyeLens = new THREE.Mesh(new THREE.CircleGeometry(0.018, 32), glass);
+  const eyeLens = new THREE.Mesh(new THREE.CircleGeometry(0.021, 32), glass);
   eyeLens.position.set(0, SCOPE_Y, EYE_LENS_Z);
   g.add(eyeLens);
+  // parts that flare outwards while aiming so the eyepiece opening is the only aperture seen
+  const flare: { obj: THREE.Object3D; axis: 'y' | 'z' }[] = [
+    { obj: tube, axis: 'y' },
+    { obj: objBell, axis: 'y' },
+  ];
   for (const rz of [SCOPE_Z - 0.1, SCOPE_Z + 0.1]) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.006, 12, 32), M.blackSteel);
     ring.position.set(0, SCOPE_Y, rz);
     g.add(ring);
+    flare.push({ obj: ring, axis: 'z' });
     g.add(at(rbox(0.04, 0.026, 0.05, M.blackSteel, 0.008, 2), 0, 0.108, rz));
   }
   const topTurret = cyl(0.01, 0.013, M.blackSteel, 16);
@@ -142,47 +148,6 @@ export function buildSniper(): THREE.Group {
   sideTurret.rotation.z = Math.PI / 2;
   sideTurret.position.set(0.03, SCOPE_Y, SCOPE_Z + 0.02);
   g.add(sideTurret);
-
-  // reticle seen through the eyepiece: fine crosshair, mil-dots, no red dot
-  {
-    const c = document.createElement('canvas');
-    c.width = c.height = 256;
-    const x = c.getContext('2d') as CanvasRenderingContext2D;
-    x.clearRect(0, 0, 256, 256);
-    x.strokeStyle = 'rgba(8,8,8,0.95)';
-    x.lineWidth = 3;
-    x.beginPath();
-    x.moveTo(128, 6);
-    x.lineTo(128, 250);
-    x.moveTo(6, 128);
-    x.lineTo(250, 128);
-    x.stroke();
-    x.fillStyle = 'rgba(8,8,8,0.95)';
-    for (let i = 1; i <= 4; i++) {
-      for (const d of [-1, 1]) {
-        x.beginPath();
-        x.arc(128 + d * i * 22, 128, 2.6, 0, 7);
-        x.fill();
-        x.beginPath();
-        x.arc(128, 128 + d * i * 22, 2.6, 0, 7);
-        x.fill();
-      }
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const reticle = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.04, 0.04),
-      new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    reticle.position.set(0, SCOPE_Y, SCOPE_Z + 0.03);
-    reticle.renderOrder = 5;
-    g.add(reticle);
-  }
 
   const eyepiece = new THREE.Object3D();
   eyepiece.position.set(0, SCOPE_Y, EYE_LENS_Z);
@@ -217,6 +182,7 @@ export function buildSniper(): THREE.Group {
   g.userData.muzzle = muzzle;
   g.userData.scope = true;
   g.userData.scopeEyepiece = eyepiece;
+  g.userData.scopeFlare = flare;
   g.userData.mag = mag;
   g.userData.magBasePos = mag.position.clone();
   g.userData.newMag = newMag;

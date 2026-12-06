@@ -40,6 +40,7 @@ export interface WeaponDefinition {
   adsSpreadMul: number;
   adsRecoilMul: number;
   adsMoveMul: number;
+  adsSpeed: number;
   adsEyeDist?: number;
   scopeSensMul?: number;
   scoped?: boolean;
@@ -61,6 +62,7 @@ export interface WeaponDefinition {
 //   adsSpreadMul: spread multiplier when fully aimed (relative to hip spread)
 //   adsRecoilMul: view kick / sway multiplier when fully aimed
 //   adsMoveMul: walk speed multiplier when fully aimed
+//   adsSpeed: ADS blend rate (per second, exponential); higher = faster aim in/out
 export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
   pistol: {
     name: 'Desert Eagle',
@@ -74,6 +76,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     adsSpreadMul: 0.25,
     adsRecoilMul: 0.6,
     adsMoveMul: 0.6,
+    adsSpeed: 25,
     recoilPattern: {
       pitch: 0.035,
       sway: 0.012,
@@ -105,6 +108,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     adsSpreadMul: 0.25,
     adsRecoilMul: 0.6,
     adsMoveMul: 0.6,
+    adsSpeed: 10,
     recoilPattern: {
       pitch: 0.01,
       sway: 0.005,
@@ -135,6 +139,7 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     adsSpreadMul: 0.01,
     adsRecoilMul: 0.5,
     adsMoveMul: 0.45,
+    adsSpeed: 3,
     recoilPattern: {
       pitch: 0.04,
       sway: 0.004,
