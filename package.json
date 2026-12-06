@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "bun lint --type-aware --type-check",
+    "lint": "bun lint --type-aware --type-check --fix",
     "format": "bun fmt"
   },
   "dependencies": {

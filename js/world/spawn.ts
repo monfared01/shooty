@@ -1,7 +1,12 @@
 import { HALF, onPlatform, onRamp } from '../config/constants';
 import { collidesWithWall } from './collision';
 
-export interface SpawnPoint { x: number; y: number; z: number; yaw: number }
+export interface SpawnPoint {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
 
 // Random ground-level spot inside the arena that is clear of walls, the platform and the ramp.
 export function findRandomSpawn(rand: () => number = Math.random): SpawnPoint | null {

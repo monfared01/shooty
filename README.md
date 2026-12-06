@@ -17,20 +17,20 @@ bun run format    # format with oxfmt
 
 ## Project layout
 
-| Path | Contents |
-| --- | --- |
-| `js/main.ts` | Entry point |
-| `js/core/` | Scene, lighting, raycasting |
-| `js/entities/` | Player, enemies, pickups, impacts |
-| `js/systems/` | Game loop, input, shooting, AI, animation, recoil, armor |
-| `js/weapons/` | Weapon definitions |
-| `js/models/` | Procedural weapon, armor and character models |
-| `js/world/` | Map, collision, spawning |
-| `js/net/` | Multiplayer host/client, protocol, transport |
-| `js/ui/` | HUD, scope, armor bar, multiplayer menus |
-| `js/audio/` | Sound effects |
-| `server/` | LAN signalling and room directory server |
-| `assets/` | Styles, textures, audio and models (see the READMEs inside) |
+| Path           | Contents                                                    |
+| -------------- | ----------------------------------------------------------- |
+| `js/main.ts`   | Entry point                                                 |
+| `js/core/`     | Scene, lighting, raycasting                                 |
+| `js/entities/` | Player, enemies, pickups, impacts                           |
+| `js/systems/`  | Game loop, input, shooting, AI, animation, recoil, armor    |
+| `js/weapons/`  | Weapon definitions                                          |
+| `js/models/`   | Procedural weapon, armor and character models               |
+| `js/world/`    | Map, collision, spawning                                    |
+| `js/net/`      | Multiplayer host/client, protocol, transport                |
+| `js/ui/`       | HUD, scope, armor bar, multiplayer menus                    |
+| `js/audio/`    | Sound effects                                               |
+| `server/`      | LAN signalling and room directory server                    |
+| `assets/`      | Styles, textures, audio and models (see the READMEs inside) |
 
 ## Multiplayer
 
