@@ -1,7 +1,8 @@
+import * as THREE from 'three';
 import { player } from '../entities/player';
 import { enemies } from '../entities/enemies';
-import { game, setTier } from '../state';
-import { WEAPONS, TIERS, TIER_KEYS } from '../weapons/definitions';
+import { game, setKit } from '../state';
+import { WEAPONS, KITS, KIT_KEYS } from '../weapons/definitions';
 import { TEAM_NAMES } from '../net/protocol';
 import { graphicsMenuHtml } from '../settings/quality';
 
@@ -28,11 +29,63 @@ export function flashMessage(text: string): void {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
 }
 
+// Directional damage indicators: a red arc on a ring around the crosshair pointing at the attacker.
+// Each hit remembers the attacker's world position, so the arc keeps tracking as you turn.
+const DMG_DIR_LIFE = 1.2; // seconds
+interface DmgMarker {
+  pos: THREE.Vector3;
+  born: number;
+  el: HTMLElement;
+}
+const dmgMarkers: DmgMarker[] = [];
+const dmgDirRoot = document.createElement('div');
+dmgDirRoot.id = 'dmgDir';
+document.getElementById('hud')?.appendChild(dmgDirRoot);
+
+export function showDamageDirection(source: THREE.Vector3): void {
+  // refresh an existing marker for (nearly) the same spot instead of stacking
+  const now = performance.now() / 1000;
+  const near = dmgMarkers.find((m) => m.pos.distanceToSquared(source) < 4);
+  if (near) {
+    near.pos.copy(source);
+    near.born = now;
+    return;
+  }
+  const el = document.createElement('div');
+  el.className = 'dmgArc';
+  dmgDirRoot.appendChild(el);
+  dmgMarkers.push({ pos: source.clone(), born: now, el });
+}
+
+export function clearDamageDirections(): void {
+  for (const m of dmgMarkers) m.el.remove();
+  dmgMarkers.length = 0;
+}
+
+function updateDamageDirections(): void {
+  const now = performance.now() / 1000;
+  for (let i = dmgMarkers.length - 1; i >= 0; i--) {
+    const m = dmgMarkers[i]!;
+    const age = now - m.born;
+    if (age > DMG_DIR_LIFE) {
+      m.el.remove();
+      dmgMarkers.splice(i, 1);
+      continue;
+    }
+    // bearing of the attacker (0 = world -Z, clockwise) minus where we face (-yaw) => angle from screen-up
+    const rel = Math.atan2(m.pos.x - player.pos.x, -(m.pos.z - player.pos.z)) + player.yaw;
+    m.el.style.transform = 'rotate(' + rel.toFixed(3) + 'rad)';
+    m.el.style.opacity = Math.min(1, (1 - age / DMG_DIR_LIFE) * 1.5).toFixed(3);
+  }
+}
+
 export function updateHUD(): void {
+  updateDamageDirections();
   hpEl.textContent = String(Math.max(0, Math.floor(player.hp)));
   if (game.mode === 'mp') {
     // repurposed pills: team scores and my kills
-    scoreEl.textContent = TEAM_NAMES[0] + ' ' + game.mpScores[0] + ' / ' + TEAM_NAMES[1] + ' ' + game.mpScores[1];
+    scoreEl.textContent =
+      TEAM_NAMES[0] + ' ' + game.mpScores[0] + ' / ' + TEAM_NAMES[1] + ' ' + game.mpScores[1];
     enemyCountEl.textContent = String(game.score);
   } else {
     scoreEl.textContent = String(game.score);
@@ -45,32 +98,32 @@ export function updateHUD(): void {
   weaponNameEl.textContent = WEAPONS[game.currentWeaponKey].name;
 }
 
-// Tier selector (ASSAULT / RECON) shown on the menus before a game starts, solo or multiplayer.
-// The choice is stored in game.tier and applied when the run / match begins.
-export function buildTierPicker(): HTMLElement {
+// Kit selector (ASSAULT / RECON) shown on the menus before a game starts, solo or multiplayer.
+// The choice is stored in game.kit and applied when the run / match begins.
+export function buildKitPicker(): HTMLElement {
   const root = document.createElement('div');
-  root.className = 'tierPicker';
+  root.className = 'kitPicker';
   const label = document.createElement('div');
-  label.className = 'tierLabel';
-  label.textContent = 'CHOOSE YOUR TIER';
+  label.className = 'kitLabel';
+  label.textContent = 'CHOOSE YOUR KIT';
   const row = document.createElement('div');
-  row.className = 'tierRow';
+  row.className = 'kitRow';
   const buttons: HTMLButtonElement[] = [];
-  for (const key of TIER_KEYS) {
-    const t = TIERS[key];
+  for (const key of KIT_KEYS) {
+    const t = KITS[key];
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'tierOpt' + (game.tier === key ? ' selected' : '');
+    b.className = 'kitOpt' + (game.kit === key ? ' selected' : '');
     const name = document.createElement('span');
-    name.className = 'tierName';
+    name.className = 'kitName';
     name.textContent = t.name;
     const desc = document.createElement('span');
-    desc.className = 'tierDesc';
+    desc.className = 'kitDesc';
     desc.textContent = t.desc;
     b.append(name, desc);
     b.addEventListener('click', () => {
-      setTier(key);
-      buttons.forEach((o, i) => o.classList.toggle('selected', TIER_KEYS[i] === key));
+      setKit(key);
+      buttons.forEach((o, i) => o.classList.toggle('selected', KIT_KEYS[i] === key));
     });
     buttons.push(b);
     row.append(b);
@@ -123,7 +176,9 @@ export function showMenu(): void {
     '<button id="menuBtn">' +
     label +
     '</button>' +
-    (game.started && !game.gameOver && game.mode === 'solo' ? '<button id="quitBtn">QUIT GAME</button>' : '') +
+    (game.started && !game.gameOver && game.mode === 'solo'
+      ? '<button id="quitBtn">QUIT GAME</button>'
+      : '') +
     (game.gameOver || !game.started ? (menuExtra?.() ?? '') : '') +
     '</div>' +
     '<div class="menuSide">' +
@@ -141,15 +196,17 @@ export function showMenu(): void {
     key('ESC', 'Pause') +
     '</div></div></div>';
   if (game.gameOver || !game.started) {
-    msgEl.querySelector('#menuBtn')?.before(buildTierPicker());
+    msgEl.querySelector('#menuBtn')?.before(buildKitPicker());
   }
   msgEl.classList.remove('hidden');
 }
 
 // Crosshair fades out as the player aims down sights (the weapon's sights are used instead).
 // The hit marker is a separate element, so hit feedback still shows while aimed.
-export function updateCrosshair(adsT: number): void {
+export function updateCrosshair(adsT: number, recoilKick = 0): void {
   crosshairEl.style.opacity = (1 - adsT).toFixed(3);
+  // the centre gap opens up with the weapon's current recoil
+  crosshairEl.style.setProperty('--gap', (5 + recoilKick * 120).toFixed(1) + 'px');
 }
 
 export function showHitMarker(kill: boolean): void {

@@ -7,6 +7,7 @@ body {
   overflow: hidden;
   background: #000;
   font-family: 'Courier New', monospace;
+  user-select: none;
 }
 #hud {
   position: fixed;
@@ -17,39 +18,41 @@ body {
   text-shadow: 0 2px 4px #000;
 }
 #crosshair {
+  --gap: 5px; /* distance from centre to the inner end of each line; grows with recoil */
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
+  width: 0;
+  height: 0;
 }
-#crosshair::before,
-#crosshair::after {
-  content: '';
+#crosshair i {
   position: absolute;
   background: #fff;
   transition: background 0.1s;
 }
-#crosshair::before {
-  left: 11px;
-  top: 0;
+#crosshair .ch-t,
+#crosshair .ch-b {
+  left: -1px;
   width: 2px;
-  height: 24px;
+  height: 8px;
 }
-#crosshair::after {
-  top: 11px;
-  left: 0;
+#crosshair .ch-l,
+#crosshair .ch-r {
+  top: -1px;
   height: 2px;
-  width: 24px;
+  width: 8px;
 }
-#crosshair.hit::before,
-#crosshair.hit::after {
-  background: #00ff44;
+#crosshair .ch-t {
+  bottom: var(--gap);
 }
-#crosshair.kill::before,
-#crosshair.kill::after {
-  background: #ff2222;
+#crosshair .ch-b {
+  top: var(--gap);
+}
+#crosshair .ch-l {
+  right: var(--gap);
+}
+#crosshair .ch-r {
+  left: var(--gap);
 }
 #hitMarker {
   position: absolute;
@@ -68,17 +71,19 @@ body {
   left: 0;
   top: 0;
   width: 3px;
-  height: 26px;
-  background: #00ff44;
+  height: 32px;
+  /* white arms with an empty gap around the centre */
+  background: linear-gradient(#fff 0 11px, transparent 11px 21px, #fff 21px);
   border-radius: 2px;
   transform: translate(-50%, -50%) rotate(45deg);
 }
 #hitMarker::after {
   transform: translate(-50%, -50%) rotate(-45deg);
 }
+/* kill confirmation: red arms */
 #hitMarker.kill::before,
 #hitMarker.kill::after {
-  background: #ff2222;
+  background: linear-gradient(#ff2a2a 0 11px, transparent 11px 21px, #ff2a2a 21px);
 }
 #stats {
   position: absolute;
@@ -233,6 +238,34 @@ body {
   background: radial-gradient(circle, transparent 30%, rgba(255, 0, 0, 0.6) 100%);
   opacity: 0;
   pointer-events: none;
+}
+#dmgDir {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.dmgArc {
+  position: absolute;
+  left: -110px;
+  top: -110px;
+  width: 220px;
+  height: 220px;
+  pointer-events: none;
+}
+.dmgArc::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 90px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 30, 30, 0.95), rgba(255, 0, 0, 0) 75%);
+  filter: drop-shadow(0 0 6px rgba(255, 0, 0, 0.8));
 }
 #jumpIndicator {
   position: absolute;
@@ -772,25 +805,25 @@ body {
   font-weight: bold;
 }
 
-/* tier selector (js/ui/hud.ts buildTierPicker) */
-.tierPicker {
+/* kit selector (js/ui/hud.ts buildKitPicker) */
+.kitPicker {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   margin: 10px 0 14px;
 }
-.tierLabel {
+.kitLabel {
   font-size: 13px;
   letter-spacing: 3px;
   color: #8a9ab8;
 }
-.tierRow {
+.kitRow {
   display: flex;
   gap: 12px;
   justify-content: center;
 }
-.tierOpt {
+.kitOpt {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -807,21 +840,21 @@ body {
     background 0.1s,
     transform 0.1s;
 }
-.tierOpt:hover {
+.kitOpt:hover {
   border-color: #6f86b8;
   transform: translateY(-1px);
 }
-.tierOpt.selected {
+.kitOpt.selected {
   color: #fff;
   border-color: #ff8a8a;
   background: linear-gradient(rgba(224, 72, 76, 0.35), rgba(165, 42, 46, 0.35));
 }
-.tierName {
+.kitName {
   font-size: 18px;
   font-weight: bold;
   letter-spacing: 3px;
 }
-.tierDesc {
+.kitDesc {
   font-size: 12px;
   letter-spacing: 1px;
   opacity: 0.8;
@@ -836,12 +869,17 @@ body {
   overflow-y: auto;
   background:
     repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 8px),
-    linear-gradient(90deg, rgba(5, 8, 14, 0.96) 0%, rgba(5, 8, 14, 0.8) 45%, rgba(5, 8, 14, 0.55) 100%),
+    linear-gradient(
+      90deg,
+      rgba(5, 8, 14, 0.96) 0%,
+      rgba(5, 8, 14, 0.8) 45%,
+      rgba(5, 8, 14, 0.55) 100%
+    ),
     radial-gradient(ellipse at 20% 50%, rgba(255, 70, 50, 0.18), transparent 60%);
 }
 .menuWrap {
   display: grid;
-  grid-template-columns: minmax(300px, 460px) minmax(260px, 340px);
+  grid-template-columns: minmax(300px, 460px) minmax(260px, 400px);
   gap: 56px;
   align-items: center;
   justify-content: center;
@@ -941,14 +979,14 @@ body {
   gap: 12px;
   margin: 0;
 }
-.menuMain .tierPicker {
+.menuMain .kitPicker {
   margin: 4px 0 6px;
   align-items: stretch;
 }
-.tierRow {
+.kitRow {
   gap: 8px;
 }
-.tierOpt {
+.kitOpt {
   flex: 1;
   min-width: 0;
   border-radius: 0;
@@ -957,16 +995,16 @@ body {
   background: rgba(255, 255, 255, 0.05);
   text-align: left;
 }
-.tierOpt:hover {
+.kitOpt:hover {
   transform: none;
   background: rgba(255, 255, 255, 0.12);
 }
-.tierOpt.selected {
+.kitOpt.selected {
   border-color: rgba(255, 59, 48, 0.6);
   border-bottom-color: #ff3b30;
   background: rgba(255, 59, 48, 0.2);
 }
-.tierLabel,
+.kitLabel,
 .gfxLabel {
   letter-spacing: 4px;
   color: #ff6a5e;
@@ -1047,16 +1085,16 @@ body {
   border-bottom: 3px solid #ff3b30;
 }
 .mpNameRow,
-.mpScreen .tierPicker {
+.mpScreen .kitPicker {
   margin-left: auto;
   margin-right: auto;
 }
-.mpScreen .tierPicker {
+.mpScreen .kitPicker {
   align-items: center;
   margin-top: 0;
   margin-bottom: 0;
 }
-.mpScreen .tierOpt {
+.mpScreen .kitOpt {
   min-width: 220px;
 }
 .mpCard,
@@ -1144,4 +1182,16 @@ body {
 .mpScoreboard {
   border-radius: 0;
   border-color: rgba(255, 255, 255, 0.15);
+}
+
+#minimap {
+  position: absolute;
+  right: 20px;
+  bottom: 130px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  border: 2px solid #3c455e;
+  background: rgba(10, 15, 25, 0.7);
+  pointer-events: none;
 }

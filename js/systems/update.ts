@@ -3,9 +3,12 @@ import { input } from './input';
 import { updatePlayer } from './player-update';
 import { updateWeapon } from './weapon-update';
 import { updateImpacts } from './projectiles';
+import { updateCorpses } from './corpses';
 import { updateEnemies } from './enemy-ai';
 import { updateHUD } from '../ui/hud';
+import { updateMinimap } from '../ui/minimap';
 import { updateArmor } from './armor';
+import { updateDeathSequence } from './game-flow';
 import { updateMultiplayer, isLocalDead } from './mp-game';
 
 function updateMp(dt: number): void {
@@ -19,6 +22,7 @@ function updateMp(dt: number): void {
   updateImpacts(dt);
   updateMultiplayer(dt);
   updateHUD();
+  updateMinimap();
 }
 
 export function update(dt: number): void {
@@ -30,12 +34,18 @@ export function update(dt: number): void {
   }
 
   // world is frozen on the start screen, after game over, and while the mouse is released (ESC)
-  if (game.gameOver || !input.pointerLocked) return;
+  if (game.gameOver) {
+    updateDeathSequence(dt);
+    return;
+  }
+  if (!input.pointerLocked) return;
 
   const { moving, sprinting } = updatePlayer(dt);
   updateWeapon(dt, moving, sprinting);
   updateImpacts(dt);
   updateEnemies(dt);
+  updateCorpses(dt);
   updateArmor(dt);
   updateHUD();
+  updateMinimap();
 }

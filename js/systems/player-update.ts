@@ -5,7 +5,7 @@ import { input } from './input';
 import { collidesWithWall, getGroundHeight } from '../world/collision';
 import { HALF } from '../config/constants';
 import { sounds } from '../audio/sounds';
-import { updateRecoil, getViewAngles, timeSinceLastShot } from './recoil';
+import { updateRecoil, getRecoilKick, getViewAngles, timeSinceLastShot } from './recoil';
 import { game } from '../state';
 import { WEAPONS } from '../weapons/definitions';
 import { updateAds, lerp, HIP_FOV } from './ads';
@@ -98,13 +98,21 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   camera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
 
   // zoom: only touch the projection matrix when the FOV actually changes
-  const aimFov = weapon.scoped ? (weapon.scopeFov as number) : weapon.adsFov;
-  const fov = lerp(HIP_FOV, aimFov, adsT);
+  // scoped weapons: modest zoom while the gun comes up, then the scope zoom once the eyepiece is at the eye
+  let fov: number;
+  if (weapon.scoped) {
+    const p = Math.min(1, adsT / 0.65);
+    const z = Math.min(1, Math.max(0, (adsT - 0.6) / 0.4));
+    const zs = z * z * (3 - 2 * z);
+    fov = lerp(lerp(HIP_FOV, weapon.adsFov, p), weapon.scopeFov as number, zs);
+  } else {
+    fov = lerp(HIP_FOV, weapon.adsFov, adsT);
+  }
   if (camera.fov !== fov) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
   }
-  updateCrosshair(adsT);
+  updateCrosshair(adsT, getRecoilKick());
   updateScope(adsT);
 
   return {

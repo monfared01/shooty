@@ -94,6 +94,11 @@ export function getViewAngles(pitch: number, yaw: number): ViewAngles {
 }
 
 // Seconds since the last shot (used to block sprinting while shooting)
+// Current upward view kick in radians (0 when settled); drives the crosshair gap.
+export function getRecoilKick(): number {
+  return offsetPitch;
+}
+
 export function timeSinceLastShot(): number {
   return timeSinceShot;
 }
