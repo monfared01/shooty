@@ -21,8 +21,16 @@ export function buildSniper(): THREE.Group {
   const M = getWeaponMaterials();
   const g = new THREE.Group();
 
-  const olive = new THREE.MeshStandardMaterial({ color: 0x4a5236, roughness: 0.8, metalness: 0.05 });
-  const oliveDark = new THREE.MeshStandardMaterial({ color: 0x3a412a, roughness: 0.85, metalness: 0.05 });
+  const olive = new THREE.MeshStandardMaterial({
+    color: 0x4a5236,
+    roughness: 0.8,
+    metalness: 0.05,
+  });
+  const oliveDark = new THREE.MeshStandardMaterial({
+    color: 0x3a412a,
+    roughness: 0.85,
+    metalness: 0.05,
+  });
 
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0x9fd8d0,
@@ -164,7 +172,12 @@ export function buildSniper(): THREE.Group {
     tex.colorSpace = THREE.SRGBColorSpace;
     const reticle = new THREE.Mesh(
       new THREE.PlaneGeometry(0.04, 0.04),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
     );
     reticle.position.set(0, SCOPE_Y, SCOPE_Z + 0.03);
     reticle.renderOrder = 5;

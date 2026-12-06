@@ -13,11 +13,15 @@ const pistolModel = buildPistol();
 const arModel = buildAR();
 const sniperModel = buildSniper();
 
-const MODELS: Record<WeaponKey, THREE.Group> = { pistol: pistolModel, ar: arModel, sniper: sniperModel };
+const MODELS: Record<WeaponKey, THREE.Group> = {
+  pistol: pistolModel,
+  ar: arModel,
+  sniper: sniperModel,
+};
 
 // Hip-fire rest position of each viewmodel in camera space
 export const REST_POS: Record<WeaponKey, THREE.Vector3> = {
-  pistol: new THREE.Vector3(0.22, -0.2, -0.25),
+  pistol: new THREE.Vector3(0.22, -0.2, -0.36),
   ar: new THREE.Vector3(0.25, -0.22, -0.3),
   sniper: new THREE.Vector3(0.25, -0.23, -0.3),
 };

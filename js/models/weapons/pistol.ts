@@ -6,7 +6,7 @@ import { box, buildMag, triggerGuard } from './parts';
 
 // Gun-group rest position (matches viewmodel.js) and the sight line height.
 // The sight picture is the rear notch and front post top, both at SIGHT_Y.
-const REST = new THREE.Vector3(0.22, -0.2, -0.25);
+const REST = new THREE.Vector3(0.22, -0.2, -0.36);
 const SIGHT_Y = 0.1025;
 
 export function buildPistol(): THREE.Group {
@@ -77,18 +77,18 @@ export function buildPistol(): THREE.Group {
   g.add(barrel);
 
   // ---- grip, magwell flare, magazine ----
-  const grip = rbox(0.078, 0.22, 0.118, M.grip, 0.03);
-  grip.position.set(0, -0.15, -0.02);
+  const grip = rbox(0.078, 0.18, 0.118, M.grip, 0.03);
+  grip.position.set(0, -0.13, -0.02);
   grip.rotation.x = gripRot;
   g.add(grip);
   const flare = rbox(0.08, 0.02, 0.106, M.polymer, 0.008, 2);
-  flare.position.set(0, -0.25, -0.02);
+  flare.position.set(0, -0.215, -0.02);
   flare.rotation.x = gripRot;
   g.add(flare);
 
-  const magOpts = { w: 0.062, h: 0.15, d: 0.082, r: 0.018, mat: M.mag, baseMat: M.polymer };
+  const magOpts = { w: 0.062, h: 0.19, d: 0.082, r: 0.018, mat: M.mag, baseMat: M.polymer };
   const mag = buildMag(magOpts);
-  mag.position.set(0, -0.2, -0.02);
+  mag.position.set(0, -0.23, -0.02);
   mag.rotation.x = gripRot;
   g.add(mag);
   const newMag = buildMag(magOpts);
@@ -132,6 +132,6 @@ export function buildPistol(): THREE.Group {
   g.userData.leftHandBasePos = leftHand.position.clone();
   // Gun-group translation (rotation 0) that puts the rear notch and front post
   // on the camera's forward axis: x = 0 (sights are on x = 0), y = -SIGHT_Y.
-  g.userData.adsOffset = new THREE.Vector3(-REST.x, -SIGHT_Y - REST.y, 0);
+  g.userData.adsOffset = new THREE.Vector3(-REST.x, -SIGHT_Y - REST.y, 0.11); // z: keeps the aimed distance as before
   return g;
 }

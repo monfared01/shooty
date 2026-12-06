@@ -140,14 +140,14 @@ function buildHand(thumbSide: number): HandRig {
 const rightHand = buildHand(-1);
 const leftHand = buildHand(1);
 
-function setCurl(hand: HandRig, c: number): void {
+function setCurl(hand: HandRig, c: number, thumbWrap = 0): void {
   for (const joints of hand.fingers) {
     joints[0]!.rotation.x = -c * 1.15;
     joints[1]!.rotation.x = -c * 1.35;
     joints[2]!.rotation.x = -c * 0.9;
   }
-  hand.thumb[0]!.rotation.x = -c * 0.35;
-  hand.thumb[1]!.rotation.x = -c * 0.6;
+  hand.thumb[0]!.rotation.x = -(c * 0.35 + thumbWrap * 0.9);
+  hand.thumb[1]!.rotation.x = -(c * 0.6 + thumbWrap * 0.25);
 }
 
 const _x = new THREE.Vector3(),
@@ -271,17 +271,19 @@ const _gf = new THREE.Vector3(),
   _gp = new THREE.Vector3(),
   _off = new THREE.Vector3();
 
-// Gripping the plate's sides: wrist offset, finger dir and palm dir in plate-local space
+// Gripping the plate by its side edges the way a real plate is carried: the palm sits flat
+// against the back, the fingers lie along the back face, and the thumb wraps around the edge
+// to the front. Wrist offset, finger dir and palm dir are in plate-local space (+z = face).
 const GRIP: Record<'right' | 'left', GripSpec> = {
   right: {
-    off: new THREE.Vector3(0.118, -0.12, 0),
-    f: new THREE.Vector3(0, 1, 0.15),
-    p: new THREE.Vector3(-1, 0, 0),
+    off: new THREE.Vector3(0.15, -0.035, -0.036),
+    f: new THREE.Vector3(-1, 0.2, 0),
+    p: new THREE.Vector3(0, 0, 1),
   },
   left: {
-    off: new THREE.Vector3(-0.118, -0.12, 0),
-    f: new THREE.Vector3(0, 1, 0.15),
-    p: new THREE.Vector3(1, 0, 0),
+    off: new THREE.Vector3(-0.15, -0.035, -0.036),
+    f: new THREE.Vector3(1, 0.2, 0),
+    p: new THREE.Vector3(0, 0, 1),
   },
 };
 
@@ -290,6 +292,7 @@ function poseHand(hand: HandRig, free: number[], grab: number, grip: GripSpec): 
   _f.set(free[3]!, free[4]!, free[5]!);
   _pal.set(free[6]!, free[7]!, free[8]!);
   let curl = free[9]!;
+  let wrap = 0;
   if (grab > 0.001) {
     // gripping: follow the plate, orientation included
     _off.copy(grip.off).applyQuaternion(_pq).add(plate.position);
@@ -298,10 +301,11 @@ function poseHand(hand: HandRig, free: number[], grab: number, grip: GripSpec): 
     _gp.copy(grip.p).applyQuaternion(_pq);
     _f.lerp(_gf, grab);
     _pal.lerp(_gp, grab);
-    curl += (0.55 - curl) * grab;
+    curl += (0.08 - curl) * grab; // fingers stay nearly flat against the back of the plate
+    wrap = grab; // thumb wraps over the edge
   }
   orient(hand.group, _f, _pal);
-  setCurl(hand, curl);
+  setCurl(hand, curl, wrap);
   placeArm(hand);
 }
 
