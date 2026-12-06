@@ -1,0 +1,366 @@
+import * as THREE from 'three';
+import { rbox, cyl, ball, segment } from '../shared/shapes';
+import { createEnemyMaterials } from '../shared/materials';
+
+// Enemy root sits on the ground (y = 0) and faces +Z. Roughly 1.8 units tall.
+// The enemy's own right side is -X (it faces +Z), so armR/legR sit at -X.
+//
+// Rig (all in metres, relative to the parent):
+//   group
+//    +- hips (pelvis + legs; bobs while walking)
+//    |    +- legL/legR  hip pivots  -> kneeL/kneeR -> footL/footR (ankle)
+//    +- upper (torso, arms, neck, head pivot, rifle; leans/turns in enemyAI)
+//         +- head (pivot at the neck base; head, goggles, eyes)
+//         +- armR/armL shoulder pivots -> elbowR/elbowL -> handR/handL
+//              (two-bone IK each frame, see systems/enemyRig.js)
+//         +- gun (rifle; posed each frame). Locators on it: gripR, gripL,
+//            stockPoint, muzzle. muzzleFlash hangs off muzzle.
+//
+// userData: hips, upper, head, legL, legR, kneeL, kneeR, footL, footR,
+//           armL, armR, elbowL, elbowR, handL, handR, gun, gripR, gripL,
+//           stockPoint, muzzle, muzzleFlash, eyes
+// Every mesh carries userData.zone: 'head' | 'torso' | 'arm' | 'leg'.
+
+export type HitZone = 'head' | 'torso' | 'arm' | 'leg';
+
+export interface EnemyUserData {
+  hips: THREE.Group;
+  upper: THREE.Group;
+  head: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  kneeL: THREE.Group;
+  kneeR: THREE.Group;
+  footL: THREE.Object3D;
+  footR: THREE.Object3D;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  elbowL: THREE.Group;
+  elbowR: THREE.Group;
+  handL: THREE.Mesh;
+  handR: THREE.Mesh;
+  gun: THREE.Group;
+  gripR: THREE.Object3D;
+  gripL: THREE.Object3D;
+  stockPoint: THREE.Object3D;
+  muzzle: THREE.Object3D;
+  muzzleFlash: THREE.Group;
+  eyes: THREE.Mesh[];
+}
+
+// Leg geometry shared with the walk IK in enemyAI.js
+export const LEG = { hipX: 0.11, hipY: 0.94, thigh: 0.46, shin: 0.42, ankleY: 0.06 };
+// Arm bone lengths shared with the arm IK in enemyAI.js
+export const ARM = { upper: 0.3, fore: 0.3 };
+
+const HEAD_Y = 1.48; // neck base; the head pivots here
+
+// Muzzle flash geometry is shared by every enemy.
+const FLASH_FRONT_GEO = new THREE.PlaneGeometry(0.12, 0.12);
+const FLASH_SIDE_GEO = new THREE.PlaneGeometry(0.22, 0.07);
+// Flash planes are visual only: they must never be picked by shooting.js.
+const noRaycast = (): void => {};
+
+export function buildEnemyModel(): THREE.Group {
+  const group = new THREE.Group();
+  const m = createEnemyMaterials();
+
+  // Adds a mesh to a parent, tagging its hit zone.
+  const add = <T extends THREE.Object3D>(
+    parent: THREE.Object3D,
+    mesh: T,
+    zone: HitZone,
+    shadow = false,
+  ): T => {
+    mesh.userData.zone = zone;
+    mesh.castShadow = shadow;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // Ellipsoidal lathe: profile is [radius, y] pairs, bottom to top.
+  const lathe = (
+    profile: readonly (readonly [number, number])[],
+    mat: THREE.Material,
+    sx: number,
+    sz: number,
+  ): THREE.Mesh => {
+    const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
+    const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), mat);
+    mesh.scale.set(sx, 1, sz);
+    return mesh;
+  };
+
+  const hips = new THREE.Group();
+  const upper = new THREE.Group();
+  group.add(hips);
+  group.add(upper);
+  group.userData.hips = hips;
+  group.userData.upper = upper;
+
+  // ---- pelvis & belt (hips group) ----
+  add(
+    hips,
+    lathe(
+      [
+        [0.001, 0.78],
+        [0.13, 0.8],
+        [0.16, 0.86],
+        [0.17, 0.93],
+        [0.16, 1.0],
+        [0.001, 1.01],
+      ],
+      m.uniform,
+      1.3,
+      0.68,
+    ),
+    'torso',
+    true,
+  );
+
+  const belt = add(hips, cyl(0.19, 0.075, m.gear, 32), 'torso');
+  belt.scale.set(1.32, 1, 0.74);
+  belt.position.set(0, 0.9, 0);
+
+  // belt pouches on each hip
+  for (const side of [-1, 1]) {
+    add(hips, rbox(0.1, 0.13, 0.1, m.gear, 0.02), 'torso').position.set(side * 0.25, 0.88, 0.0);
+  }
+
+  // ---- torso & plate carrier (upper group) ----
+  add(
+    upper,
+    lathe(
+      [
+        [0.001, 0.86],
+        [0.15, 0.88],
+        [0.155, 0.95],
+        [0.17, 1.05],
+        [0.19, 1.18],
+        [0.19, 1.3],
+        [0.178, 1.4],
+        [0.13, 1.48],
+        [0.075, 1.53],
+        [0.001, 1.55],
+      ],
+      m.uniform,
+      1.35,
+      0.7,
+    ),
+    'torso',
+    true,
+  );
+
+  // plate carrier front / back plates and side panels
+  add(upper, rbox(0.44, 0.4, 0.085, m.vest, 0.03), 'torso').position.set(0, 1.2, 0.15);
+  add(upper, rbox(0.44, 0.4, 0.085, m.vest, 0.03), 'torso').position.set(0, 1.2, -0.15);
+  for (const side of [-1, 1]) {
+    add(upper, rbox(0.1, 0.36, 0.22, m.vest, 0.03), 'torso').position.set(side * 0.25, 1.2, 0);
+    // shoulder straps
+    add(upper, rbox(0.1, 0.05, 0.3, m.vest, 0.02), 'torso').position.set(side * 0.16, 1.5, 0);
+  }
+
+  // front magazine pouches
+  for (const x of [-0.13, 0, 0.13]) {
+    add(upper, rbox(0.1, 0.14, 0.07, m.gear, 0.02), 'torso', true).position.set(x, 1.12, 0.225);
+  }
+  // radio on the chest rig with antenna
+  add(upper, rbox(0.055, 0.12, 0.035, m.gear, 0.01), 'torso').position.set(0.2, 1.36, 0.19);
+  add(upper, cyl(0.004, 0.3, m.gear, 6), 'torso').position.set(0.24, 1.52, 0.12);
+
+  // ---- neck (stays with the torso) ----
+  add(upper, cyl(0.055, 0.12, m.skin, 16), 'head').position.set(0, 1.54, 0);
+
+  // ---- head (pivot at the neck base so it can turn and tilt) ----
+  const head = new THREE.Group();
+  head.position.set(0, HEAD_Y, 0);
+  upper.add(head);
+  group.userData.head = head;
+  const hAdd = <T extends THREE.Object3D>(mesh: T, zone: HitZone, shadow = false): T =>
+    add(head, mesh, zone, shadow);
+
+  const face = hAdd(ball(0.1, m.skin, 24), 'head', true);
+  face.scale.set(0.86, 1.12, 0.95);
+  face.position.set(0, 0.16, 0);
+
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+    m.helmet,
+  );
+  helmet.scale.set(1, 0.92, 1.08);
+  helmet.position.set(0, 0.2, -0.005);
+  hAdd(helmet, 'head', true);
+  // brim over the eyes
+  hAdd(rbox(0.22, 0.018, 0.1, m.gear, 0.008), 'head').position.set(0, 0.21, 0.12);
+  // NVG mount on top
+  hAdd(rbox(0.05, 0.03, 0.08, m.gear, 0.01), 'head').position.set(0, 0.31, -0.03);
+  // chin straps
+  for (const side of [-1, 1]) {
+    hAdd(rbox(0.016, 0.12, 0.22, m.gear, 0.005), 'head').position.set(side * 0.1, 0.12, 0.02);
+  }
+
+  // goggles: frame plus two glowing red lenses (userData.eyes)
+  hAdd(rbox(0.2, 0.055, 0.05, m.gear, 0.02), 'head').position.set(0, 0.165, 0.11);
+  const eyeL = hAdd(ball(0.018, m.eye, 12), 'head');
+  eyeL.scale.set(1, 1, 0.5);
+  eyeL.position.set(-0.05, 0.165, 0.13);
+  const eyeR = hAdd(ball(0.018, m.eye, 12), 'head');
+  eyeR.scale.set(1, 1, 0.5);
+  eyeR.position.set(0.05, 0.165, 0.13);
+  group.userData.eyes = [eyeL, eyeR];
+
+  // ---- arms (shoulder pivots in upper group; IK sets the rotations) ----
+  // side -1 is the enemy's right arm (-X), side +1 the left.
+  const makeArm = (side: number): { pivot: THREE.Group; elbow: THREE.Group; hand: THREE.Mesh } => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.245, 1.44, 0);
+    add(pivot, ball(0.068, m.uniform, 16), 'arm', true); // shoulder
+    add(
+      pivot,
+      segment(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, -ARM.upper, 0),
+        0.058,
+        m.uniform,
+        12,
+      ),
+      'arm',
+      true,
+    );
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -ARM.upper, 0);
+    pivot.add(elbow);
+    add(elbow, ball(0.05, m.uniform, 12), 'arm'); // elbow
+    add(
+      elbow,
+      segment(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -ARM.fore, 0), 0.05, m.uniform, 12),
+      'arm',
+      true,
+    );
+    // The hand is centred on the wrist; the wrist sits on the grip.
+    const hand = add(elbow, ball(0.045, m.glove, 14), 'arm');
+    hand.scale.set(0.9, 1.35, 0.65);
+    hand.position.set(0, -ARM.fore, 0);
+
+    upper.add(pivot);
+    return { pivot, elbow, hand };
+  };
+  const R = makeArm(-1);
+  const L = makeArm(1);
+  group.userData.armR = R.pivot;
+  group.userData.elbowR = R.elbow;
+  group.userData.handR = R.hand;
+  group.userData.armL = L.pivot;
+  group.userData.elbowL = L.elbow;
+  group.userData.handL = L.hand;
+
+  // ---- legs (hip pivots in hips group) ----
+  const makeLeg = (side: number): { hip: THREE.Group; knee: THREE.Group; ankle: THREE.Group } => {
+    const hip = new THREE.Group();
+    hip.position.set(side * LEG.hipX, LEG.hipY, 0);
+    hips.add(hip);
+
+    add(
+      hip,
+      segment(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, -LEG.thigh, 0),
+        0.088,
+        m.uniform,
+        12,
+      ),
+      'leg',
+      true,
+    );
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -LEG.thigh, 0);
+    hip.add(knee);
+    add(knee, ball(0.075, m.uniform, 14), 'leg');
+    add(
+      knee,
+      segment(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -LEG.shin, 0), 0.068, m.uniform, 12),
+      'leg',
+      true,
+    );
+    // calf bulge and knee pad
+    const calf = add(knee, ball(0.07, m.uniform, 14), 'leg');
+    calf.scale.set(1, 1.8, 1);
+    calf.position.set(0, -0.13, -0.015);
+    add(knee, rbox(0.13, 0.12, 0.06, m.gear, 0.025), 'leg').position.set(0, 0, 0.085);
+
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -LEG.shin, 0);
+    knee.add(ankle);
+    // boot: sole (bottom at ankle-local y = -0.06 so the sole sits on y=0)
+    add(ankle, rbox(0.15, 0.08, 0.31, m.boot, 0.03), 'leg', true).position.set(0, -0.02, 0.06);
+    add(ankle, rbox(0.13, 0.18, 0.13, m.boot, 0.03), 'leg').position.set(0, 0.04, -0.005);
+    add(ankle, rbox(0.14, 0.07, 0.08, m.boot, 0.03), 'leg').position.set(0, -0.03, 0.18);
+
+    return { hip, knee, ankle };
+  };
+  const legL = makeLeg(1); // enemy's left (+X)
+  const legR = makeLeg(-1); // enemy's right (-X)
+  group.userData.legL = legL.hip;
+  group.userData.legR = legR.hip;
+  group.userData.kneeL = legL.knee;
+  group.userData.kneeR = legR.knee;
+  group.userData.footL = legL.ankle;
+  group.userData.footR = legR.ankle;
+
+  // ---- rifle (local frame: muzzle +Z, stock -Z, up +Y) ----
+  const gun = new THREE.Group();
+  gun.name = 'rifle';
+  add(gun, rbox(0.075, 0.1, 0.3, m.metal, 0.02), 'arm', true); // receiver
+  add(gun, rbox(0.06, 0.065, 0.2, m.metal, 0.02), 'arm').position.set(0, -0.005, 0.15); // handguard
+  const barrel = add(gun, cyl(0.011, 0.24, m.metal, 10), 'arm');
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0, 0.38);
+  const brake = add(gun, cyl(0.016, 0.04, m.metal, 10), 'arm');
+  brake.rotation.x = Math.PI / 2;
+  brake.position.set(0, 0, 0.52);
+  add(gun, rbox(0.05, 0.12, 0.18, m.gear, 0.03), 'arm').position.set(0, -0.01, -0.25); // stock
+  add(gun, rbox(0.04, 0.14, 0.06, m.gear, 0.01), 'arm').position.set(0, -0.12, 0.05); // magazine
+  add(gun, rbox(0.04, 0.11, 0.05, m.gear, 0.015), 'arm').position.set(0, -0.11, -0.1); // pistol grip
+  add(gun, rbox(0.045, 0.05, 0.1, m.gear, 0.01), 'arm').position.set(0, 0.075, 0.02); // optic
+
+  // Locators (Object3D, not meshes, so they are never hit-tested).
+  const locator = (name: string, x: number, y: number, z: number): THREE.Object3D => {
+    const o = new THREE.Object3D();
+    o.name = name;
+    o.position.set(x, y, z);
+    gun.add(o);
+    return o;
+  };
+  const gripR = locator('gripR', 0, -0.12, -0.1); // pistol grip, right hand
+  const gripL = locator('gripL', 0, -0.035, 0.08); // handguard (rear part), left hand
+  const stockPoint = locator('stockPoint', 0, -0.01, -0.34); // butt of the stock
+  const muzzle = locator('muzzle', 0, 0, 0.54); // barrel tip
+
+  // Muzzle flash: crossed planes at the muzzle, hidden until a shot.
+  const flash = new THREE.Group();
+  flash.name = 'muzzleFlash';
+  flash.visible = false;
+  muzzle.add(flash);
+  const flashFront = new THREE.Mesh(FLASH_FRONT_GEO, m.flash);
+  const flashSide = new THREE.Mesh(FLASH_SIDE_GEO, m.flash);
+  flashSide.rotation.y = Math.PI / 2;
+  flashSide.position.z = 0.05;
+  for (const pl of [flashFront, flashSide]) {
+    add(flash, pl, 'arm');
+    pl.raycast = noRaycast;
+  }
+
+  gun.position.set(-0.11, 1.4, 0.4); // placeholder; enemyAI poses it every frame
+  upper.add(gun);
+  group.userData.gun = gun;
+  group.userData.gripR = gripR;
+  group.userData.gripL = gripL;
+  group.userData.stockPoint = stockPoint;
+  group.userData.muzzle = muzzle;
+  group.userData.muzzleFlash = flash;
+
+  group.castShadow = true;
+  return group;
+}

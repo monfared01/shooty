@@ -1,0 +1,450 @@
+import * as THREE from 'three';
+import { scene, camera } from '../core/scene';
+import { raycaster } from '../core/raycaster';
+import { player } from '../entities/player';
+import { enemies, spawnEnemies } from '../entities/enemies';
+import { game } from '../state';
+import { sounds } from '../audio/sounds';
+import { updateHUD, dmgFlashEl } from '../ui/hud';
+import { collidesWithWall, getGroundHeight } from '../world/collision';
+import { wallGroup, platform } from '../world/map';
+import { endGame } from './game-flow';
+import { solveArm, lookQuat } from './enemy-rig';
+
+import { LEG, ARM } from '../models/characters/enemy';
+
+// Eye lenses on the goggles (userData.eyes)
+export type EnemyEye = THREE.Mesh<
+  THREE.BufferGeometry,
+  THREE.MeshBasicMaterial | THREE.MeshStandardMaterial
+>;
+
+// Shape of enemy.userData: the rig parts built in models/characters/enemy.js plus the AI state.
+export interface EnemyUserData {
+  hp: number;
+  maxHp: number;
+  speed: number;
+  shootTimer: number;
+  walkPhase: number;
+  walkW: number;
+  radius: number;
+  stepTimer: number;
+  baseY: number;
+  velY?: number;
+  hitFlash: number;
+  dead?: boolean;
+  aimBlend: number;
+  sinceShot: number;
+  recoilT: number;
+  flashT: number;
+  holdT: number;
+  engaged: boolean;
+  headYaw: number;
+  headPitch: number;
+  stepIdx?: number;
+  hips: THREE.Object3D;
+  upper: THREE.Object3D;
+  head: THREE.Object3D;
+  legL: THREE.Object3D;
+  legR: THREE.Object3D;
+  kneeL: THREE.Object3D;
+  kneeR: THREE.Object3D;
+  footL: THREE.Object3D;
+  footR: THREE.Object3D;
+  armL: THREE.Object3D;
+  armR: THREE.Object3D;
+  elbowL: THREE.Object3D;
+  elbowR: THREE.Object3D;
+  handL: THREE.Object3D;
+  handR: THREE.Object3D;
+  gun: THREE.Object3D;
+  gripR: THREE.Object3D;
+  gripL: THREE.Object3D;
+  stockPoint: THREE.Object3D;
+  muzzle: THREE.Object3D;
+  muzzleFlash: THREE.Object3D;
+  eyes: EnemyEye[];
+}
+
+interface LegAngles {
+  hip: number;
+  knee: number;
+  foot: number;
+}
+
+interface LegChain {
+  hip: THREE.Object3D;
+  knee: THREE.Object3D;
+  foot: THREE.Object3D;
+  off: number;
+  stanceZ: number;
+}
+
+type StdMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+
+const PLAYER_HIT_RADIUS = 0.5;
+
+// Combat / movement tuning
+const SHOOT_RANGE = 15; // shoots and aims inside this distance
+const HOLD_RANGE = 10; // stops to shoot once inside this distance...
+const HOLD_RESET = 12; // ...and re-arms the stop only after backing out past this
+const ADVANCE_STOP = 4; // keeps closing in until this close
+const SHOOT_SOON = 0.6; // aims this long before a shot
+const SHOT_WINDOW = 1.5; // stays shouldered this long after a shot
+const AIM_BLEND_RATE = 8; // 1 - exp(-rate * dt): settles in ~0.25 s
+
+// Rifle poses
+const AIM_PITCH_MAX = 0.61; // +-35 degrees
+const LOW_PITCH = -0.44; // muzzle 25 degrees down in low ready
+const TORSO_TURN = -0.44; // shooter's stance: torso turned 25 degrees to the right
+const HEAD_YAW_MAX = 1.047; // +-60 degrees
+const HEAD_PITCH_MAX = 0.4;
+const CHEEK_TILT = 0.12; // head tilts toward the stock
+const RECOIL_TIME = 0.12;
+const RECOIL_KICK = 0.04; // metres back along the rifle axis
+const RECOIL_PITCH = 0.052; // ~3 degrees muzzle up
+const FLASH_TIME = 0.06;
+
+// Pocket = where the butt of the stock sits (upper-frame coordinates)
+const POCKET_AIM = new THREE.Vector3(-0.11, 1.46, 0.08); // right shoulder, in front of the collarbone
+const POCKET_LOW = new THREE.Vector3(-0.11, 1.4, 0.05); // stock against the right shoulder
+// Elbow poles: the elbows bend down and slightly out (aim) or tucked (low ready)
+const POLE_AIM_R = new THREE.Vector3(-0.35, -1, -0.25);
+const POLE_LOW_R = new THREE.Vector3(-0.15, -1, -0.3);
+const POLE_AIM_L = new THREE.Vector3(0.45, -1, 0);
+const POLE_LOW_L = new THREE.Vector3(0.15, -1, -0.25);
+
+const HEAD_PIVOT = new THREE.Vector3(0, 1.48, 0);
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+
+// Walk cycle tuning (also used by net/remotePlayers.ts)
+const WALK_STRIDE = 0.3; // how far each foot reaches fore/aft of its hip
+const WALK_LIFT = 0.1; // foot clearance at mid-swing
+const WALK_DROP = 0.06; // pelvis lowering while walking (keeps stance legs from overstretching)
+const WALK_FULL_SPEED = 0.5;
+
+const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
+
+// Two-bone IK in the sagittal plane. Hip sits at (z=0, y=hipY) in the group
+// frame; the ankle is driven to (zt, yt). Returns joint angles using the same
+// sign convention as the model: positive hip/knee rotation.x swings the limb
+// backwards (-Z), and the foot angle cancels the shin so the boot stays level.
+function solveLeg(zt: number, yt: number, hipY: number): LegAngles {
+  const L1 = LEG.thigh,
+    L2 = LEG.shin;
+  const maxD = L1 + L2 - 1e-6;
+  let dz = zt,
+    dy = yt - hipY; // dy is negative (target below hip)
+  let d = Math.hypot(dz, dy);
+  if (d > maxD) {
+    const k = maxD / d;
+    dz *= k;
+    dy *= k;
+    d = maxD;
+  }
+  const down = -dy;
+  const phiT = Math.atan2(dz, down); // forward angle of hip->ankle line
+  const alpha = Math.acos(clamp1((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const beta = Math.acos(clamp1((L2 * L2 + d * d - L1 * L1) / (2 * L2 * d)));
+  return {
+    hip: -(phiT + alpha), // thigh forward angle is phiT + alpha
+    knee: alpha + beta, // knee flexion (shin folds back)
+    foot: phiT - beta, // shin forward angle; cancelled by the ankle
+  };
+}
+
+// Walk cycle for the legs, hips and footfall sounds. Standing shooters are
+// planted in a stance (left foot forward) that fades in with aimBlend.
+export function animateWalk(e: THREE.Group, dt: number, speed: number, dist: number): void {
+  const u = e.userData as EnemyUserData;
+  const target = Math.min(1, speed / WALK_FULL_SPEED);
+  u.walkW += (target - u.walkW) * Math.min(1, dt * 8);
+  const w = u.walkW;
+  const stance = u.aimBlend * (1 - w);
+
+  // One stance phase (pi) covers 2*STRIDE of ground, so phase rate = v*pi/(2*STRIDE).
+  u.walkPhase += (speed * dt * Math.PI) / (2 * WALK_STRIDE);
+  const p = u.walkPhase;
+
+  // Pelvis lowers and bobs (lowest when the feet are furthest apart).
+  u.hips.position.y = w * (-WALK_DROP - 0.015 * Math.cos(2 * p));
+  const hipY = LEG.hipY + u.hips.position.y;
+
+  const legs: LegChain[] = [
+    { hip: u.legL, knee: u.kneeL, foot: u.footL, off: 0, stanceZ: 0.07 },
+    { hip: u.legR, knee: u.kneeR, foot: u.footR, off: Math.PI, stanceZ: -0.04 },
+  ];
+  for (const leg of legs) {
+    const q = p + leg.off;
+    const s = Math.sin(q);
+    const c = Math.cos(q);
+    // Stance (s > 0): foot slides back along the ground. Swing (s < 0): foot lifts and reaches forward.
+    const swing = Math.max(0, -s);
+    const zt = w * WALK_STRIDE * c + stance * leg.stanceZ;
+    const sol = solveLeg(zt, LEG.ankleY + w * WALK_LIFT * swing, hipY);
+    leg.hip.rotation.x = sol.hip;
+    leg.knee.rotation.x = sol.knee;
+    leg.foot.rotation.x = sol.foot + w * 0.3 * swing; // toes dip while the foot is in the air
+  }
+
+  // One footfall per half cycle.
+  const stepIdx = Math.floor(p / Math.PI);
+  if (stepIdx !== u.stepIdx) {
+    u.stepIdx = stepIdx;
+    if (w > 0.5 && dist < 15) sounds.enemyStep();
+  }
+}
+
+// Two-bone arm IK: the wrist goes to the grip, the hand takes the gun's orientation.
+function armIK(
+  shoulder: THREE.Object3D,
+  elbow: THREE.Object3D,
+  hand: THREE.Object3D,
+  target: THREE.Vector3,
+  pole: THREE.Vector3,
+  gunQ: THREE.Quaternion,
+): void {
+  const upperQ = new THREE.Quaternion();
+  const foreQ = new THREE.Quaternion();
+  const E = new THREE.Vector3();
+  solveArm(shoulder.position, target, pole, ARM.upper, ARM.fore, upperQ, foreQ, E);
+  shoulder.quaternion.copy(upperQ);
+  elbow.quaternion.copy(upperQ).invert().multiply(foreQ);
+  hand.quaternion.copy(foreQ).invert().multiply(gunQ);
+}
+
+// Poses the torso, head, rifle and both arms in the torso frame, blending
+// between low ready (b = 0) and shouldered (b = 1).
+// camG is the player's head position in the enemy group frame.
+export function poseUpper(e: THREE.Group, dt: number, camG: THREE.Vector3): void {
+  const u = e.userData as EnemyUserData;
+  const b = u.aimBlend;
+  const w = u.walkW;
+  const p = u.walkPhase;
+  const sway = Math.sin(p) * w;
+  const lowW = 1 - b;
+
+  // Torso: slight walk lean; turns right into the shot.
+  u.upper.rotation.set(0.03 * w, TORSO_TURN * b + 0.05 * sway * (1 - 0.5 * b), 0);
+  u.upper.updateMatrix();
+  const invUpper = u.upper.matrix.clone().invert();
+
+  const camU = camG.clone().applyMatrix4(invUpper);
+
+  // Head: look at the player (yaw limited), tilt the cheek toward the stock when shouldered.
+  const hd = camU.clone().sub(HEAD_PIVOT);
+  const hYaw = THREE.MathUtils.clamp(Math.atan2(hd.x, hd.z), -HEAD_YAW_MAX, HEAD_YAW_MAX);
+  const hPitch = THREE.MathUtils.clamp(
+    Math.atan2(hd.y, Math.hypot(hd.x, hd.z)),
+    -HEAD_PITCH_MAX,
+    HEAD_PITCH_MAX,
+  );
+  const k = 1 - Math.exp(-dt * 8);
+  u.headYaw += (hYaw - u.headYaw) * k;
+  u.headPitch += (hPitch - u.headPitch) * k;
+  u.head.rotation.set(-u.headPitch, u.headYaw, CHEEK_TILT * b);
+
+  // Shouldered: muzzle on the player's head, pitch clamped.
+  const dA = camU.clone().sub(POCKET_AIM);
+  const yawA = Math.atan2(dA.x, dA.z);
+  const pitchA = THREE.MathUtils.clamp(
+    Math.atan2(dA.y, Math.hypot(dA.x, dA.z)),
+    -AIM_PITCH_MAX,
+    AIM_PITCH_MAX,
+  );
+  const fAim = new THREE.Vector3(
+    Math.sin(yawA) * Math.cos(pitchA),
+    Math.sin(pitchA),
+    Math.cos(yawA) * Math.cos(pitchA),
+  );
+
+  // Low ready: muzzle 25 degrees down toward the player, plus walk sway.
+  const yawG = Math.atan2(camG.x, camG.z);
+  const fLow = new THREE.Vector3(
+    Math.sin(yawG) * Math.cos(LOW_PITCH),
+    Math.sin(LOW_PITCH),
+    Math.cos(yawG) * Math.cos(LOW_PITCH),
+  ).transformDirection(invUpper);
+  fLow.x += 0.03 * sway * lowW;
+
+  const f = fLow.lerp(fAim, b).normalize();
+  const pocket = POCKET_LOW.clone().lerp(POCKET_AIM, b);
+  pocket.y += 0.012 * Math.cos(2 * p) * w * lowW;
+
+  // Rifle orientation plus recoil (pitch up, kick back along the axis).
+  const gunQ = lookQuat(f, new THREE.Quaternion());
+  const kick = Math.max(0, u.recoilT) / RECOIL_TIME;
+  gunQ.multiply(new THREE.Quaternion().setFromAxisAngle(AXIS_X, -RECOIL_PITCH * kick));
+
+  // Gun origin: the stock butt (stockPoint) sits at the pocket.
+  const origin = pocket
+    .clone()
+    .addScaledVector(u.stockPoint.position.clone().applyQuaternion(gunQ), -1)
+    .add(new THREE.Vector3(0, 0, -RECOIL_KICK * kick).applyQuaternion(gunQ));
+  u.gun.position.copy(origin);
+  u.gun.quaternion.copy(gunQ);
+
+  // Grips in the torso frame (the arms IK to these).
+  const gR = u.gripR.position.clone().applyQuaternion(gunQ).add(origin);
+  const gL = u.gripL.position.clone().applyQuaternion(gunQ).add(origin);
+
+  armIK(u.armR, u.elbowR, u.handR, gR, POLE_LOW_R.clone().lerp(POLE_AIM_R, b), gunQ);
+  armIK(u.armL, u.elbowL, u.handL, gL, POLE_LOW_L.clone().lerp(POLE_AIM_L, b), gunQ);
+}
+
+function damagePlayer(amount: number): void {
+  player.hp = Math.max(0, player.hp - amount);
+  dmgFlashEl.style.opacity = '1';
+  setTimeout(() => (dmgFlashEl.style.opacity = '0'), 120);
+  sounds.damage();
+  updateHUD();
+  if (player.hp <= 0) endGame();
+}
+
+// Starts the recoil kick and the muzzle flash.
+export function triggerShotFx(e: THREE.Group): void {
+  const u = e.userData as EnemyUserData;
+  u.sinceShot = 0;
+  u.recoilT = RECOIL_TIME;
+  u.flashT = FLASH_TIME;
+}
+
+// Hitscan: the shot resolves immediately. Walls block it; otherwise it hits
+// when the (slightly spread) line passes close enough to the player.
+export function enemyShoot(enemy: THREE.Group): void {
+  triggerShotFx(enemy);
+
+  const from = enemy.position.clone();
+  from.y += 1.2;
+  const eye = camera.position.clone();
+  const toEye = eye.clone().sub(from);
+  const dist = toEye.length();
+
+  const dir = toEye.clone().normalize();
+  const spread = 0.08;
+  dir.x += (Math.random() - 0.5) * spread;
+  dir.y += (Math.random() - 0.5) * spread;
+  dir.z += (Math.random() - 0.5) * spread;
+  dir.normalize();
+
+  raycaster.set(from, dir);
+  raycaster.far = dist;
+  const wallHits = raycaster.intersectObjects([...wallGroup.children, platform], false);
+  const blocked = wallHits.length > 0 && wallHits[0]!.distance < dist - 0.5;
+  sounds.enemyShot();
+  if (blocked) return;
+
+  const along = eye.clone().sub(from).dot(dir);
+  const missDist = eye.clone().sub(from).sub(dir.clone().multiplyScalar(along)).length();
+  if (along > 0 && missDist < PLAYER_HIT_RADIUS) damagePlayer(10);
+}
+
+export function updateEnemies(dt: number): void {
+  for (const e of enemies) {
+    const u = e.userData as EnemyUserData;
+    const toPlayer = new THREE.Vector3().subVectors(camera.position, e.position);
+    toPlayer.y = 0;
+    const dist = toPlayer.length();
+    toPlayer.normalize();
+
+    const targetAngle = Math.atan2(toPlayer.x, toPlayer.z);
+    let angleDiff = targetAngle - e.rotation.y;
+    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    e.rotation.y += angleDiff * Math.min(1, dt * 6);
+
+    // Stop and shoot for 0.6-1.2 s once inside HOLD_RANGE, then keep closing in.
+    if (dist > HOLD_RESET) u.engaged = false;
+    if (!u.engaged && dist < HOLD_RANGE) {
+      u.engaged = true;
+      u.holdT = 0.6 + Math.random() * 0.6;
+    }
+    const holding = u.holdT > 0;
+    if (holding) u.holdT -= dt;
+
+    const startX = e.position.x;
+    const startZ = e.position.z;
+    if (!holding && dist > ADVANCE_STOP) {
+      const speed = u.speed * dt;
+      const nx = e.position.x + toPlayer.x * speed;
+      const nz = e.position.z + toPlayer.z * speed;
+      if (!collidesWithWall(nx, e.position.z, 0.5, e.position.y)) e.position.x = nx;
+      if (!collidesWithWall(e.position.x, nz, 0.5, e.position.y)) e.position.z = nz;
+    }
+    // Gravity: fall when walking off an edge, snap up ramps.
+    const groundY = getGroundHeight(e.position.x, e.position.z);
+    let vy = u.velY ?? 0;
+    if (e.position.y > groundY + 0.05) {
+      vy -= 20 * dt;
+      e.position.y = Math.max(groundY, e.position.y + vy * dt);
+      if (e.position.y === groundY) vy = 0;
+    } else {
+      e.position.y = groundY;
+      vy = 0;
+    }
+    u.velY = vy;
+
+    // Drive the walk cycle from the distance actually covered this frame,
+    // so blocked or stopped enemies settle back into the idle pose.
+    const covered = Math.hypot(e.position.x - startX, e.position.z - startZ);
+
+    u.shootTimer -= dt;
+    u.sinceShot += dt;
+    u.recoilT -= dt;
+    u.flashT -= dt;
+    if (dist < SHOOT_RANGE && u.shootTimer <= 0) {
+      u.shootTimer = 1.2 + Math.random() * 1.5;
+      enemyShoot(e);
+      for (const eye of u.eyes) eye.material.color.setHex(0xff8800);
+      setTimeout(() => {
+        const eu = e.userData as EnemyUserData;
+        if (e.userData && eu.eyes) {
+          for (const eye of eu.eyes) eye.material.color.setHex(0xff2020);
+        }
+      }, 150);
+    }
+
+    // Shouldered when in range and about to shoot, shooting, or holding position.
+    const aiming =
+      dist < SHOOT_RANGE && (holding || u.shootTimer < SHOOT_SOON || u.sinceShot < SHOT_WINDOW);
+    u.aimBlend += ((aiming ? 1 : 0) - u.aimBlend) * (1 - Math.exp(-dt * AIM_BLEND_RATE));
+
+    animateWalk(e, dt, dt > 0 ? covered / dt : 0, dist);
+
+    const camG = new THREE.Vector3()
+      .subVectors(camera.position, e.position)
+      .applyAxisAngle(AXIS_Y, -e.rotation.y);
+    poseUpper(e, dt, camG);
+
+    u.muzzleFlash.visible = u.flashT > 0;
+    if (u.muzzleFlash.visible) u.muzzleFlash.scale.setScalar(0.8 + Math.random() * 0.4);
+
+    if (dist < 1.3) {
+      player.hp = Math.max(0, player.hp - 15 * dt * 4);
+      dmgFlashEl.style.opacity = '0.7';
+      setTimeout(() => (dmgFlashEl.style.opacity = '0'), 80);
+      updateHUD();
+      if (player.hp <= 0) endGame();
+    }
+
+    if (u.hitFlash > 0) {
+      u.hitFlash -= dt;
+      const intensity = Math.max(0, u.hitFlash / 0.1);
+      e.traverse((child: THREE.Object3D) => {
+        if ((child as THREE.Mesh).isMesh && (child as StdMesh).material.emissive) {
+          (child as StdMesh).material.emissive.setRGB(intensity * 0.5, 0, 0);
+        }
+      });
+    }
+
+    if (u.hp <= 0) {
+      scene.remove(e);
+      const idx = enemies.indexOf(e);
+      if (idx !== -1) enemies.splice(idx, 1);
+      game.score += 25;
+      updateHUD();
+      if (enemies.length === 0) setTimeout(spawnEnemies, 600);
+    }
+  }
+}

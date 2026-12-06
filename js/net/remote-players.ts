@@ -1,0 +1,342 @@
+import * as THREE from 'three';
+import { scene, camera } from '../core/scene';
+import { buildEnemyModel } from '../models/characters/enemy';
+import {
+  animateWalk,
+  poseUpper,
+  triggerShotFx,
+  type EnemyUserData,
+} from '../systems/enemy-ai';
+import { sounds } from '../audio/sounds';
+import { TEAM_COLORS, TEAM_NAMES } from './protocol';
+import type { PoseState, TeamId } from './protocol';
+
+// One avatar per remote player. Poses arrive at ~20 Hz and are rendered INTERP_DELAY seconds
+// in the past so there are normally two snapshots to interpolate between.
+const INTERP_DELAY = 0.1;
+const MAX_BUFFER = 24;
+const WALK_SPEED = 5;
+const SPRINT_SPEED = 8;
+const EYE_HEIGHT = 1.55;
+const AIM_DISTANCE = 10;
+const HIT_FLASH_TIME = 0.1;
+const FLASH_TIME = 0.06;
+const RECOIL_TIME = 0.12;
+
+interface Snapshot {
+  t: number; // arrival time, seconds (performance.now() / 1000)
+  s: PoseState;
+}
+
+export interface Avatar {
+  id: string;
+  name: string;
+  team: TeamId;
+  group: THREE.Group;
+  tag: THREE.Sprite;
+  buffer: Snapshot[];
+  hasPose: boolean;
+  dead: boolean;
+  hitFlash: number;
+  speed: number;
+  sprinting: boolean;
+  lastWeapon: string;
+  materials: THREE.MeshStandardMaterial[];
+  disposables: THREE.Material[];
+}
+
+export interface RosterEntry {
+  id: string;
+  name: string;
+  team: TeamId;
+}
+
+const avatars = new Map<string, Avatar>();
+
+const now = (): number => performance.now() / 1000;
+
+function makeTag(name: string, team: TeamId): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const color = '#' + TEAM_COLORS[team].toString(16).padStart(6, '0');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 256, 6);
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    const label = name.length > 16 ? name.slice(0, 15) + '…' : name;
+    ctx.fillText(label, 128, 28);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText(TEAM_NAMES[team], 128, 50);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, fog: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.2, 0.3, 1);
+  sprite.position.set(0, 2.25, 0);
+  return sprite;
+}
+
+function createAvatar(info: RosterEntry): Avatar {
+  // buildEnemyModel() creates fresh materials per call, so tinting never leaks into solo enemies
+  const group = buildEnemyModel();
+  const teamColor = new THREE.Color(TEAM_COLORS[info.team]);
+  const tint = new THREE.Color(0xffffff).lerp(teamColor, 0.65);
+  const materials: THREE.MeshStandardMaterial[] = [];
+  const seen = new Set<THREE.Material>();
+  const u = group.userData as EnemyUserData;
+
+  group.traverse((child: THREE.Object3D) => {
+    child.userData.playerId = info.id; // every node; meshes are what the raycaster sees
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = mesh.material as THREE.Material;
+    if (seen.has(mat)) return;
+    seen.add(mat);
+    const std = mat as THREE.MeshStandardMaterial;
+    if (std.isMeshStandardMaterial) {
+      materials.push(std);
+      // textured camo / fabric surfaces carry the team colour (colour multiplies the map)
+      if (std.map) std.color.copy(tint);
+    }
+  });
+  for (const eye of u.eyes) eye.material.color.copy(teamColor);
+
+  const tag = makeTag(info.name, info.team);
+  group.add(tag);
+  group.visible = false;
+  scene.add(group);
+
+  // fields createEnemy() initialises for solo enemies; poseUpper/animateWalk read them (undefined -> NaN -> invisible head)
+  u.headYaw = 0;
+  u.headPitch = 0;
+  u.holdT = 0;
+  u.engaged = false;
+  u.stepTimer = 0;
+  u.baseY = 0;
+  u.hitFlash = 0;
+  u.radius = 0.5;
+  u.aimBlend = 1;
+  u.walkW = 0;
+  u.walkPhase = 0;
+  u.sinceShot = 99;
+  u.recoilT = 0;
+  u.flashT = 0;
+  u.muzzleFlash.visible = false;
+
+  const disposables: THREE.Material[] = [...seen, tag.material];
+  return {
+    id: info.id,
+    name: info.name,
+    team: info.team,
+    group,
+    tag,
+    buffer: [],
+    hasPose: false,
+    dead: false,
+    hitFlash: 0,
+    speed: 0,
+    sprinting: false,
+    lastWeapon: 'pistol',
+    materials,
+    disposables,
+  };
+}
+
+function disposeAvatar(av: Avatar): void {
+  scene.remove(av.group);
+  av.group.traverse((child: THREE.Object3D) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh) mesh.geometry.dispose();
+  });
+  const sprite = av.tag.material as THREE.SpriteMaterial;
+  sprite.map?.dispose();
+  for (const m of av.disposables) m.dispose();
+}
+
+export function ensureAvatar(info: RosterEntry): Avatar {
+  const existing = avatars.get(info.id);
+  if (existing && existing.team === info.team && existing.name === info.name) return existing;
+  if (existing) removeAvatar(info.id); // team / name changed: rebuild (tint + tag)
+  const av = createAvatar(info);
+  avatars.set(info.id, av);
+  return av;
+}
+
+export function removeAvatar(id: string): void {
+  const av = avatars.get(id);
+  if (!av) return;
+  disposeAvatar(av);
+  avatars.delete(id);
+}
+
+export function clearAvatars(): void {
+  for (const id of [...avatars.keys()]) removeAvatar(id);
+}
+
+// Create avatars for new players, drop the ones that left (`myId` is never given an avatar).
+export function syncRoster(roster: readonly RosterEntry[], myId: string): void {
+  const keep = new Set<string>();
+  for (const p of roster) {
+    if (p.id === myId) continue;
+    keep.add(p.id);
+    ensureAvatar(p);
+  }
+  for (const id of [...avatars.keys()]) if (!keep.has(id)) removeAvatar(id);
+}
+
+export function pushPoses(poses: Record<string, PoseState>): void {
+  const t = now();
+  for (const id of Object.keys(poses)) {
+    const av = avatars.get(id);
+    const s = poses[id];
+    if (!av || !s || av.dead) continue;
+    av.buffer.push({ t, s });
+    if (av.buffer.length > MAX_BUFFER) av.buffer.shift();
+  }
+}
+
+export function setAvatarDead(id: string, dead: boolean): void {
+  const av = avatars.get(id);
+  if (!av) return;
+  av.dead = dead;
+  av.group.visible = !dead && av.hasPose;
+  if (dead) av.buffer.length = 0;
+}
+
+export function teleportAvatar(id: string, x: number, y: number, z: number, yaw: number): void {
+  const av = avatars.get(id);
+  if (!av) return;
+  av.dead = false;
+  av.buffer.length = 0;
+  av.hasPose = true;
+  av.group.position.set(x, y, z);
+  av.group.rotation.y = yaw + Math.PI;
+  av.speed = 0;
+  av.group.visible = true;
+}
+
+export function avatarShot(id: string): void {
+  const av = avatars.get(id);
+  if (!av || av.dead || !av.group.visible) return;
+  triggerShotFx(av.group);
+  const u = av.group.userData as EnemyUserData;
+  u.flashT = FLASH_TIME;
+  u.recoilT = RECOIL_TIME;
+  if (av.group.position.distanceTo(camera.position) < 45) sounds.enemyShot();
+}
+
+export function avatarDamaged(id: string): void {
+  const av = avatars.get(id);
+  if (av) av.hitFlash = HIT_FLASH_TIME;
+}
+
+export function getAvatarTeam(id: string): TeamId | undefined {
+  return avatars.get(id)?.team;
+}
+
+// Meshes of living, visible avatars (raycast targets; each carries userData.playerId + zone).
+export function getAvatarHitMeshes(): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  for (const av of avatars.values()) {
+    if (av.dead || !av.group.visible) continue;
+    av.group.traverse((child: THREE.Object3D) => {
+      if ((child as THREE.Mesh).isMesh) out.push(child as THREE.Mesh);
+    });
+  }
+  return out;
+}
+
+const lerpAngle = (a: number, b: number, t: number): number => {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+};
+
+// Pose at render time `rt`, interpolated between the two bracketing snapshots.
+function sample(av: Avatar, rt: number): PoseState | null {
+  const buf = av.buffer;
+  if (buf.length === 0) return null;
+  while (buf.length > 2 && buf[1]!.t <= rt) buf.shift();
+  const a = buf[0]!;
+  const b = buf[1];
+  if (!b || rt <= a.t) return a.s;
+  if (rt >= b.t) return b.s;
+  const k = (rt - a.t) / (b.t - a.t);
+  const pa = a.s;
+  const pb = b.s;
+  const near = k < 0.5 ? pa : pb;
+  return {
+    x: pa.x + (pb.x - pa.x) * k,
+    y: pa.y + (pb.y - pa.y) * k,
+    z: pa.z + (pb.z - pa.z) * k,
+    yaw: lerpAngle(pa.yaw, pb.yaw, k),
+    pitch: pa.pitch + (pb.pitch - pa.pitch) * k,
+    moving: near.moving,
+    sprinting: near.sprinting,
+    weapon: near.weapon,
+  };
+}
+
+export function updateAvatars(dt: number): void {
+  const rt = now() - INTERP_DELAY;
+  for (const av of avatars.values()) {
+    const g = av.group;
+    if (av.dead) {
+      g.visible = false;
+      continue;
+    }
+    const pose = sample(av, rt);
+    if (pose) {
+      if (!av.hasPose) {
+        av.hasPose = true;
+        g.position.set(pose.x, pose.y, pose.z);
+      }
+      g.visible = true;
+      g.position.set(pose.x, pose.y, pose.z);
+      g.rotation.y = pose.yaw + Math.PI; // model faces +Z, the player's forward is -Z at yaw 0
+      av.speed = pose.moving ? (pose.sprinting ? SPRINT_SPEED : WALK_SPEED) : 0;
+      av.sprinting = pose.sprinting;
+      av.lastWeapon = pose.weapon;
+    }
+    if (!g.visible) continue;
+
+    const u = g.userData as EnemyUserData;
+    u.sinceShot += dt;
+    u.recoilT -= dt;
+    u.flashT -= dt;
+    // shouldered rifle unless sprinting (low ready)
+    const aimTarget = av.sprinting ? 0 : 1;
+    u.aimBlend += (aimTarget - u.aimBlend) * (1 - Math.exp(-dt * 8));
+
+    const dist = g.position.distanceTo(camera.position);
+    animateWalk(g, dt, av.speed, dist);
+
+    // aim point in the avatar's own frame, along its look pitch
+    const pitch = pose ? pose.pitch : 0;
+    const aim = new THREE.Vector3(
+      0,
+      EYE_HEIGHT + AIM_DISTANCE * Math.sin(pitch),
+      AIM_DISTANCE * Math.cos(pitch),
+    );
+    poseUpper(g, dt, aim);
+
+    u.muzzleFlash.visible = u.flashT > 0;
+    if (u.muzzleFlash.visible) u.muzzleFlash.scale.setScalar(0.8 + Math.random() * 0.4);
+
+    if (av.hitFlash > 0) {
+      av.hitFlash -= dt;
+      const intensity = Math.max(0, av.hitFlash / HIT_FLASH_TIME);
+      for (const m of av.materials) m.emissive.setRGB(intensity * 0.5, 0, 0);
+    }
+  }
+}

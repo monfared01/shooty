@@ -1,0 +1,83 @@
+import * as THREE from 'three';
+import { scene } from '../core/scene';
+import { MAP_SIZE, ENEMY_COUNT, PLATFORM_H, onPlatform, onRamp } from '../config/constants';
+import { collidesWithWall } from '../world/collision';
+import { buildEnemyModel } from '../models/characters/enemy';
+import { player } from './player';
+
+export interface SpawnSpot {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export const enemies: THREE.Group[] = [];
+
+export function createEnemy(x: number, z: number, y: number = 0): THREE.Group {
+  const group = buildEnemyModel();
+
+  group.position.set(x, y, z);
+
+  group.userData.hp = 100;
+  group.userData.maxHp = 100;
+  group.userData.speed = 1.5 + Math.random() * 0.7;
+  group.userData.shootTimer = 1 + Math.random() * 2;
+  group.userData.walkPhase = Math.random() * Math.PI * 2;
+  group.userData.walkW = 0; // 0 = idle pose, 1 = full walk cycle
+  group.userData.radius = 0.5;
+  group.userData.stepTimer = 0;
+  group.userData.baseY = y;
+  group.userData.hitFlash = 0;
+
+  // Pose / behaviour state (see systems/enemyAI.js)
+  group.userData.aimBlend = 0; // 0 = low ready, 1 = shouldering the rifle
+  group.userData.sinceShot = 99; // seconds since the last shot
+  group.userData.recoilT = 0; // recoil kick timer
+  group.userData.flashT = 0; // muzzle flash timer
+  group.userData.holdT = 0; // stand-and-shoot timer
+  group.userData.engaged = false;
+  group.userData.headYaw = 0;
+  group.userData.headPitch = 0;
+
+  return group;
+}
+
+// Minimum horizontal distance from the player, relaxed in steps if the
+// map is too crowded to fit everyone.
+const SPAWN_DISTANCES = [16, 12, 8];
+const ATTEMPTS_PER_STEP = 800;
+const MIN_ENEMY_SPACING = 3;
+
+function findSpawnSpot(minDist: number): SpawnSpot | null {
+  const x = (Math.random() - 0.5) * (MAP_SIZE - 6);
+  const z = (Math.random() - 0.5) * (MAP_SIZE - 6);
+  if (Math.hypot(x - player.pos.x, z - player.pos.z) < minDist) return null;
+
+  // Occasionally use the platform top, otherwise ground level.
+  const y = onPlatform(x, z) && Math.random() < 0.5 ? PLATFORM_H : 0;
+  if (y === 0 && onRamp(x, z)) return null;
+  if (collidesWithWall(x, z, 0.6, y)) return null;
+
+  for (const e of enemies) {
+    if (Math.hypot(e.position.x - x, e.position.z - z) < MIN_ENEMY_SPACING) return null;
+  }
+  return { x, y, z };
+}
+
+export function spawnEnemies(): void {
+  for (const e of enemies) scene.remove(e);
+  enemies.length = 0;
+
+  const count = Math.max(4, ENEMY_COUNT + Math.floor(Math.random() * 5) - 2);
+
+  for (const minDist of SPAWN_DISTANCES) {
+    for (let attempts = 0; enemies.length < count && attempts < ATTEMPTS_PER_STEP; attempts++) {
+      const spot = findSpawnSpot(minDist);
+      if (!spot) continue;
+      const enemy = createEnemy(spot.x, spot.z, spot.y);
+      scene.add(enemy);
+      enemies.push(enemy);
+    }
+    if (enemies.length >= count) break;
+  }
+}

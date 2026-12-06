@@ -1,0 +1,385 @@
+import * as THREE from 'three';
+import { scene, camera } from '../core/scene';
+import { player } from '../entities/player';
+import { enemies } from '../entities/enemies';
+import { clearImpacts } from '../entities/impacts';
+import { game, createWeaponState, createMagAmmo } from '../state';
+import { sounds } from '../audio/sounds';
+import { setActiveWeaponModel } from '../models/weapons/viewmodel';
+import { updateHUD, dmgFlashEl, showHitMarker, showMenu } from '../ui/hud';
+import { collidesWithWall } from '../world/collision';
+import { PLATFORM_H } from '../config/constants';
+import { input } from './input';
+import { resetArmor, cancelArmorUse } from './armor';
+import {
+  STATE_HZ,
+  RESPAWN_SECONDS,
+  TEAM_SPAWNS,
+  type PoseState,
+  type Session,
+  type TeamId,
+} from '../net/protocol';
+import {
+  syncRoster,
+  pushPoses,
+  updateAvatars,
+  clearAvatars,
+  setAvatarDead,
+  teleportAvatar,
+  avatarShot,
+  avatarDamaged,
+  getAvatarTeam,
+} from '../net/remote-players';
+
+const EYE = 1.6;
+const SEND_INTERVAL = 1 / STATE_HZ;
+const MOVE_EPS = 0.5; // m/s of horizontal travel that counts as "moving"
+const SPRINT_EPS = 6.5;
+
+let session: Session | null = null;
+let unsubs: (() => void)[] = [];
+let myTeam: TeamId = 0;
+let dead = false;
+let deathAt = 0;
+let sendAcc = 0;
+let moveSeen = false;
+let sprintSeen = false;
+let lastX = 0;
+let lastZ = 0;
+let overlay: HTMLElement | null = null;
+
+// ---------------------------------------------------------------- queries used by other systems
+
+export function isLocalDead(): boolean {
+  return game.mode === 'mp' && dead;
+}
+
+export function getMyTeam(): TeamId {
+  return myTeam;
+}
+
+// ---------------------------------------------------------------- shooting hooks (systems/shooting.ts)
+
+export function mpReportShot(weapon: string, origin: THREE.Vector3, dir: THREE.Vector3): void {
+  session?.sendShot({
+    weapon,
+    ox: origin.x,
+    oy: origin.y,
+    oz: origin.z,
+    dx: dir.x,
+    dy: dir.y,
+    dz: dir.z,
+  });
+}
+
+// A bullet struck avatar `playerId`. Teammates take nothing (no marker, no message): the host is
+// authoritative, so we only report the damage and wait for the 'damage' event.
+export function mpRegisterHit(playerId: string, damage: number): void {
+  if (!session) return;
+  const team = getAvatarTeam(playerId);
+  if (team === undefined || team === myTeam) return;
+  session.sendHit(playerId, damage);
+  showHitMarker(false);
+  sounds.hit();
+}
+
+// ---------------------------------------------------------------- death overlay
+
+function getOverlay(): HTMLElement {
+  if (overlay) return overlay;
+  const el = document.createElement('div');
+  el.id = 'deathOverlay';
+  el.style.cssText =
+    'position:fixed;inset:0;display:none;align-items:center;justify-content:center;' +
+    'background:rgba(120,0,0,0.35);color:#fff;font:bold 42px sans-serif;letter-spacing:4px;' +
+    'text-shadow:0 2px 8px #000;pointer-events:none;z-index:20;';
+  document.body.appendChild(el);
+  overlay = el;
+  return el;
+}
+
+function showDeathOverlay(): void {
+  const el = getOverlay();
+  const left = Math.max(0, Math.ceil(RESPAWN_SECONDS - (performance.now() / 1000 - deathAt)));
+  el.textContent = 'RESPAWN IN ' + left;
+  el.style.display = 'flex';
+}
+
+function hideDeathOverlay(): void {
+  if (overlay) overlay.style.display = 'none';
+}
+
+// ---------------------------------------------------------------- local player helpers
+
+function spotIsClear(x: number, y: number, z: number): boolean {
+  return !collidesWithWall(x, z, 0.6, y);
+}
+
+// Picks a free feet position for a team spawn. The protocol spawns are at y = 0, but some lie on
+// the raised platform, where ground-level collision rejects them: retry them on top of it.
+function pickSpawn(team: TeamId, index: number): { x: number; y: number; z: number; yaw: number } {
+  const spots = TEAM_SPAWNS[team];
+  for (let i = 0; i < spots.length; i++) {
+    const s = spots[(index + i) % spots.length]!;
+    if (spotIsClear(s.x, s.y, s.z)) return { ...s };
+    if (spotIsClear(s.x, PLATFORM_H, s.z)) return { x: s.x, y: PLATFORM_H, z: s.z, yaw: s.yaw };
+  }
+  // every protocol spawn is blocked: scan outward from the first one
+  const base = spots[0]!;
+  for (let r = 1; r < 14; r++) {
+    for (let a = 0; a < 12; a++) {
+      const x = base.x + Math.cos((a / 12) * Math.PI * 2) * r;
+      const z = base.z + Math.sin((a / 12) * Math.PI * 2) * r;
+      if (Math.abs(x) < 22 && Math.abs(z) < 22 && spotIsClear(x, 0, z)) {
+        return { x, y: 0, z, yaw: base.yaw };
+      }
+    }
+  }
+  return { ...base };
+}
+
+function placePlayer(x: number, y: number, z: number, yaw: number): void {
+  player.pos.set(x, y + EYE, z);
+  player.velY = 0;
+  player.onGround = true;
+  player.yaw = yaw;
+  player.pitch = 0;
+  camera.position.copy(player.pos);
+  camera.rotation.set(0, yaw, 0, 'YXZ');
+  lastX = x;
+  lastZ = z;
+}
+
+function refillWeapons(): void {
+  Object.assign(game.weapon, createWeaponState(game.currentWeaponKey));
+  game.magAmmo = createMagAmmo();
+}
+
+function setDead(): void {
+  dead = true;
+  deathAt = performance.now() / 1000;
+  player.hp = 0;
+  input.mouseDown = false;
+  input.adsHeld = false;
+  cancelArmorUse();
+  // slump: camera drops and rolls a little
+  camera.position.y = Math.max(player.pos.y - EYE + 0.4, 0.4);
+  camera.rotation.z = 0.5;
+  showDeathOverlay();
+}
+
+function flashDamage(): void {
+  dmgFlashEl.style.opacity = '1';
+  setTimeout(() => (dmgFlashEl.style.opacity = '0'), 120);
+}
+
+// ---------------------------------------------------------------- event handlers
+
+function myIndexInTeam(s: Session, team: TeamId): number {
+  const mates = s.lobby.players.filter((p) => p.team === team);
+  return Math.max(0, mates.findIndex((p) => p.id === s.myId));
+}
+
+function syncAvatars(s: Session): void {
+  syncRoster(s.lobby.players, s.myId);
+}
+
+function emit(name: string, detail: unknown): void {
+  window.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+function freezeWorld(): void {
+  game.gameOver = true; // update.ts stops the local simulation; suppresses the pause menu
+  input.mouseDown = false;
+  input.adsHeld = false;
+  cancelArmorUse();
+  document.exitPointerLock();
+}
+
+function bind(s: Session): void {
+  unsubs.push(
+    s.on('lobby', () => syncAvatars(s)),
+    s.on('poses', (poses) => {
+      // unknown ids (late joiner) get an avatar from the roster before the pose is buffered
+      syncAvatars(s);
+      const others: Record<string, PoseState> = {};
+      for (const id of Object.keys(poses)) {
+        if (id !== s.myId && poses[id]) others[id] = poses[id];
+      }
+      pushPoses(others);
+    }),
+    s.on('shot', (m) => {
+      if (m.id !== s.myId) avatarShot(m.id);
+    }),
+    s.on('damage', (m) => {
+      if (m.target === s.myId) {
+        player.hp = m.hp;
+        flashDamage();
+        sounds.damage();
+        updateHUD();
+      } else {
+        avatarDamaged(m.target);
+      }
+    }),
+    s.on('kill', (m) => {
+      game.mpScores = [m.scores[0], m.scores[1]];
+      emit('mp:kill', m);
+      if (m.victim === s.myId) {
+        setDead();
+      } else {
+        setAvatarDead(m.victim, true);
+      }
+      if (m.killer === s.myId && m.victim !== s.myId) {
+        sounds.kill();
+        game.score++;
+        showHitMarker(true);
+      }
+      updateHUD();
+    }),
+    s.on('respawn', (m) => {
+      if (m.id === s.myId) {
+        dead = false;
+        hideDeathOverlay();
+        placePlayer(m.x, m.y, m.z, m.yaw);
+        player.hp = player.maxHp;
+        refillWeapons();
+        updateHUD();
+      } else {
+        teleportAvatar(m.id, m.x, m.y, m.z, m.yaw);
+      }
+    }),
+    s.on('end', (m) => {
+      game.mpScores = [m.scores[0], m.scores[1]];
+      freezeWorld();
+      updateHUD();
+      emit('mp:end', m);
+    }),
+    s.on('closed', (reason) => {
+      freezeWorld();
+      emit('mp:closed', reason);
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- public API
+
+// Call when the session fires 'start' (can also be called again for a rematch).
+export function startMultiplayerMatch(s: Session): void {
+  stopMultiplayerMatch();
+  session = s;
+  game.mode = 'mp';
+  game.started = true;
+  game.gameOver = false;
+
+  // solo enemies out
+  for (const e of enemies) scene.remove(e);
+  enemies.length = 0;
+
+  // reset the local player
+  game.currentWeaponKey = 'pistol';
+  game.armor = 2;
+  game.score = 0; // my kills
+  game.mpScores = [0, 0];
+  refillWeapons();
+  setActiveWeaponModel(game.currentWeaponKey);
+  clearImpacts();
+  resetArmor();
+  player.hp = player.maxHp;
+  dead = false;
+  hideDeathOverlay();
+  sendAcc = 0;
+  moveSeen = false;
+  sprintSeen = false;
+
+  const me = s.lobby.players.find((p) => p.id === s.myId);
+  myTeam = me ? me.team : 0;
+  const spot = pickSpawn(myTeam, myIndexInTeam(s, myTeam));
+  placePlayer(spot.x, spot.y, spot.z, spot.yaw);
+
+  syncAvatars(s);
+  bind(s);
+  updateHUD();
+
+  // The remote 'start' is not a user gesture, so the lock may be refused: fall back to the
+  // pause menu (RESUME re-locks).
+  try {
+    void Promise.resolve(document.body.requestPointerLock()).catch(() => undefined);
+  } catch {
+    /* ignored: menu fallback below */
+  }
+  setTimeout(() => {
+    if (game.mode === 'mp' && session === s && !game.gameOver && !input.pointerLocked) showMenu();
+  }, 400);
+}
+
+// Detach from the session and tear down the match world. Mode stays 'mp' (frozen) until
+// leaveMultiplayer(); calling this twice is harmless.
+export function stopMultiplayerMatch(): void {
+  for (const off of unsubs) off();
+  unsubs = [];
+  clearAvatars();
+  hideDeathOverlay();
+  dead = false;
+  if (game.mode === 'mp' && session) freezeWorld();
+  session = null;
+}
+
+// Leave the match: back to the solo start menu.
+export function leaveMultiplayer(): void {
+  const s = session;
+  stopMultiplayerMatch();
+  try {
+    s?.leave();
+  } catch {
+    /* already closed */
+  }
+  game.mode = 'solo';
+  game.started = false;
+  game.gameOver = false;
+  game.score = 0;
+  game.mpScores = [0, 0];
+  player.hp = player.maxHp;
+  camera.rotation.z = 0;
+  dmgFlashEl.style.opacity = '0';
+  document.exitPointerLock();
+  updateHUD();
+  showMenu();
+}
+
+// Per frame while game.mode === 'mp' (runs even when the mouse is released).
+export function updateMultiplayer(dt: number): void {
+  const s = session;
+  if (!s) return;
+
+  updateAvatars(dt);
+
+  // infer motion from travelled distance so ESC / dead states need no special casing
+  if (dt > 0) {
+    const speed = Math.hypot(player.pos.x - lastX, player.pos.z - lastZ) / dt;
+    if (speed > MOVE_EPS) moveSeen = true;
+    if (speed > SPRINT_EPS) sprintSeen = true;
+  }
+  lastX = player.pos.x;
+  lastZ = player.pos.z;
+
+  if (dead) showDeathOverlay();
+
+  sendAcc += dt;
+  if (sendAcc >= SEND_INTERVAL) {
+    sendAcc %= SEND_INTERVAL;
+    if (!dead) {
+      s.sendPose({
+        x: player.pos.x,
+        y: player.pos.y - EYE,
+        z: player.pos.z,
+        yaw: player.yaw,
+        pitch: player.pitch,
+        moving: moveSeen,
+        sprinting: sprintSeen,
+        weapon: game.currentWeaponKey,
+      });
+    }
+    moveSeen = false;
+    sprintSeen = false;
+  }
+}

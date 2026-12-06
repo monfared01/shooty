@@ -1,0 +1,241 @@
+// Keyframe tracks for weapon animations. Each track is a list of [time, value]
+// pairs with time in 0..1 (0..1 spans the weapon's reloadTime). Values are
+// eased between neighbouring keys.
+import * as THREE from 'three';
+
+// Left-hand grip point relative to the mag centre (model space).
+export const MAG_GRIP = new THREE.Vector3(-0.04, 0.05, 0.02);
+// Where the hand pulls the old mag to before letting go (relative to the seat).
+const PULL_OFF = new THREE.Vector3(0, -0.1, 0.04);
+// Magazine pouch, below and left of the mag well (out of view).
+const POUCH_OFF = new THREE.Vector3(-0.14, -0.42, 0.12);
+// Small tap of the hand on the mag after seating.
+const TAP_OFF = new THREE.Vector3(0, -0.012, 0.01);
+
+// Reload timeline (fractions of reloadTime):
+//   0.00-0.22  gun tilts in, left hand reaches the mag and grabs it
+//   0.22-0.36  hand pulls the old mag out of the well
+//   0.36-0.50  old mag is released and drops away (fades out, then hidden)
+//   0.46-0.54  hand fetches a new mag from the pouch
+//   0.54-0.70  hand carries the new mag up to the well
+//   0.70-0.80  new mag is pushed up into the well, seat bump, then the rest mag is shown
+//   0.80-0.95  hand taps the mag, the slide/bolt racks, gun returns to rest
+const T_GRAB = 0.22;
+const T_RELEASE = 0.36;
+const T_GONE = 0.5;
+const T_SEAT = 0.8;
+
+export type MagState = 'seat' | 'held' | 'drop' | 'gone';
+export type HandPoint = 'rest' | 'grip' | 'pull' | 'pouch' | 'tap';
+type Track = ReadonlyArray<readonly [number, number]>;
+type NameTrack = ReadonlyArray<readonly [number, HandPoint]>;
+
+export interface ReloadPose {
+  tilt: number;
+  slide: number;
+  hand: { a: HandPoint; b: HandPoint; u: number };
+  insert: number;
+  bump: number;
+  mag: MagState; // old mag: 'seat' | 'held' | 'drop' | 'gone'
+  dropT: number; // 0..1 while dropping
+  newMag: boolean; // new mag is in the hand / being inserted
+}
+
+// Weapon model userData read by applyReloadPose (set when the model is built)
+interface WeaponUserData {
+  magBasePos: THREE.Vector3;
+  leftHandBasePos: THREE.Vector3;
+  slideBasePos: THREE.Vector3;
+  leftHand?: THREE.Object3D;
+  mag?: THREE.Object3D;
+  newMag?: THREE.Object3D;
+  slide?: THREE.Object3D;
+  slideTravel?: number;
+}
+
+function ease(a: number, b: number, u: number): number {
+  const s = u * u * (3 - 2 * u);
+  return a + (b - a) * s;
+}
+
+function sampleTrack(keys: Track, t: number): number {
+  if (t <= keys[0]![0]) return keys[0]![1];
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, v1] = keys[i]!;
+    if (t <= t1) {
+      const [t0, v0] = keys[i - 1]!;
+      return ease(v0, v1, (t - t0) / (t1 - t0));
+    }
+  }
+  return keys[keys.length - 1]![1];
+}
+
+// Named-point track: returns the two surrounding key names and the eased blend.
+function sampleNames(keys: NameTrack, t: number): { a: HandPoint; b: HandPoint; u: number } {
+  if (t <= keys[0]![0]) return { a: keys[0]![1], b: keys[0]![1], u: 0 };
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, n1] = keys[i]!;
+    if (t <= t1) {
+      const [t0, n0] = keys[i - 1]!;
+      const u = (t - t0) / (t1 - t0);
+      return { a: n0, b: n1, u: u * u * (3 - 2 * u) };
+    }
+  }
+  const last = keys[keys.length - 1]![1];
+  return { a: last, b: last, u: 0 };
+}
+
+const TRACKS: { tilt: Track; slide: Track; insert: Track; bump: Track } = {
+  // gun tilts toward the player during the reload
+  tilt: [
+    [0, 0],
+    [0.12, 1],
+    [0.8, 1],
+    [0.95, 0],
+    [1, 0],
+  ],
+  // slide / charging handle racks back and returns
+  slide: [
+    [0, 0],
+    [0.8, 0],
+    [0.83, 1],
+    [0.88, 1],
+    [0.95, 0],
+    [1, 0],
+  ],
+  // new mag dips while carried, then rises into the well
+  insert: [
+    [0, 0],
+    [0.54, -0.12],
+    [0.7, -0.12],
+    [0.78, 0],
+    [1, 0],
+  ],
+  // small seat bump, back to zero exactly at the swap so there is no pop
+  bump: [
+    [0, 0],
+    [0.78, 0],
+    [0.79, -0.012],
+    [0.8, 0],
+    [1, 0],
+  ],
+};
+
+// Hand path. Names resolve to points in applyReloadPose.
+const HAND: NameTrack = [
+  [0, 'rest'],
+  [0.14, 'grip'],
+  [0.22, 'grip'],
+  [0.3, 'pull'],
+  [0.36, 'pull'],
+  [0.46, 'pouch'],
+  [0.54, 'pouch'],
+  [0.7, 'grip'],
+  [0.8, 'grip'],
+  [0.85, 'tap'],
+  [0.9, 'grip'],
+  [0.97, 'rest'],
+  [1, 'rest'],
+];
+
+export function sampleReloadPose(t: number): ReloadPose {
+  const u = Math.min(1, Math.max(0, t));
+  let mag: MagState = 'seat';
+  let dropT = 0;
+  if (u >= T_GRAB && u < T_RELEASE) {
+    mag = 'held';
+  } else if (u >= T_RELEASE && u < T_GONE) {
+    mag = 'drop';
+    dropT = (u - T_RELEASE) / (T_GONE - T_RELEASE);
+  } else if (u >= T_GONE && u < T_SEAT) {
+    mag = 'gone';
+  }
+  return {
+    tilt: sampleTrack(TRACKS.tilt, u),
+    slide: sampleTrack(TRACKS.slide, u),
+    hand: sampleNames(HAND, u),
+    insert: sampleTrack(TRACKS.insert, u),
+    bump: sampleTrack(TRACKS.bump, u),
+    mag,
+    dropT,
+    newMag: u >= T_GONE && u < T_SEAT,
+  };
+}
+
+// Rest pose: everything back in place. Applied every frame while not reloading,
+// so an interrupted reload resets cleanly.
+export const REST_POSE: ReloadPose = sampleReloadPose(0);
+
+const _grip = new THREE.Vector3();
+const _pull = new THREE.Vector3();
+const _pouch = new THREE.Vector3();
+const _tap = new THREE.Vector3();
+const _hand = new THREE.Vector3();
+
+function setAlpha(obj: THREE.Object3D, a: number): void {
+  obj.traverse((o: THREE.Object3D): void => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.material) {
+      const mat = m.material as THREE.Material;
+      mat.opacity = a;
+      mat.transparent = a < 1;
+    }
+  });
+}
+
+// Drives the mags, the left hand, and the slide/bolt of a weapon model for one
+// frame. Reads userData.mag, newMag, leftHand, slide, magBasePos,
+// leftHandBasePos, slideBasePos and slideTravel.
+export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose): void {
+  const ud = model.userData as WeaponUserData;
+  const mb = ud.magBasePos;
+  const hb = ud.leftHandBasePos;
+
+  // hand target points, all relative to the rest mag seat
+  const grip = _grip.copy(mb).add(MAG_GRIP);
+  const pts: Record<HandPoint, THREE.Vector3> = {
+    rest: hb,
+    grip,
+    pull: _pull.copy(grip).add(PULL_OFF),
+    pouch: _pouch.copy(mb).add(POUCH_OFF),
+    tap: _tap.copy(grip).add(TAP_OFF),
+  };
+  const hand = _hand.copy(pts[pose.hand.a]).lerp(pts[pose.hand.b], pose.hand.u);
+  if (ud.leftHand) ud.leftHand.position.copy(hand);
+
+  // old mag
+  const mag = ud.mag;
+  if (mag) {
+    mag.visible = pose.mag !== 'gone';
+    if (pose.mag === 'seat') {
+      mag.position.copy(mb);
+    } else if (pose.mag === 'held') {
+      mag.position.copy(hand).sub(MAG_GRIP);
+    } else if (pose.mag === 'drop') {
+      const d = pose.dropT;
+      mag.position.copy(mb).add(PULL_OFF);
+      mag.position.y -= 0.9 * d * d; // falls under gravity
+      mag.position.z += 0.05 * d; // drifts toward the player
+    }
+    mag.rotation.z = pose.mag === 'drop' ? 0.5 * pose.dropT : 0;
+    setAlpha(mag, pose.mag === 'drop' ? 1 - pose.dropT : 1);
+  }
+
+  // new mag: in the hand, then pushed up into the well
+  const nm = ud.newMag;
+  if (nm) {
+    nm.visible = pose.newMag;
+    if (pose.newMag) {
+      nm.position.copy(hand).sub(MAG_GRIP);
+      nm.position.y += pose.insert + pose.bump;
+      nm.rotation.z = 0;
+    }
+  }
+
+  // slide / charging handle
+  const sl = ud.slide;
+  if (sl) {
+    sl.position.copy(ud.slideBasePos);
+    sl.position.z += pose.slide * (ud.slideTravel ?? 0.04);
+  }
+}

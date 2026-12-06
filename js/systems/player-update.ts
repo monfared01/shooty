@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+import { camera } from '../core/scene';
+import { player } from '../entities/player';
+import { input } from './input';
+import { collidesWithWall, getGroundHeight } from '../world/collision';
+import { HALF } from '../config/constants';
+import { sounds } from '../audio/sounds';
+import { updateRecoil, getViewAngles, timeSinceLastShot } from './recoil';
+import { game } from '../state';
+import { WEAPONS } from '../weapons/definitions';
+import { updateAds, lerp, HIP_FOV } from './ads';
+import { isUsingArmor } from './armor';
+import { updateCrosshair } from '../ui/hud';
+import { updateScope } from '../ui/scope';
+
+// sprinting is suspended while firing and for this long after the last shot
+const SPRINT_SHOT_BLOCK = 0.3;
+
+export interface PlayerUpdateResult {
+  moving: boolean;
+  sprinting: boolean;
+}
+
+export function updatePlayer(dt: number): PlayerUpdateResult {
+  updateRecoil(dt);
+  const adsT = updateAds(dt);
+
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+  const move = new THREE.Vector3();
+  if (input.keys['w']) move.add(forward);
+  if (input.keys['s']) move.sub(forward);
+  if (input.keys['d']) move.add(right);
+  if (input.keys['a']) move.sub(right);
+
+  const weapon = WEAPONS[game.currentWeaponKey];
+  const firing = input.mouseDown || timeSinceLastShot() < SPRINT_SHOT_BLOCK;
+  // sprinting cancels aiming (a fresh right-click while sprinting starts aim, which stops the sprint)
+  const sprintWanted =
+    input.keys['shift'] === true && move.lengthSq() > 0 && !firing && !isUsingArmor();
+  if (sprintWanted) input.adsHeld = false;
+  const sprinting = sprintWanted && !input.adsHeld;
+  const speed =
+    (sprinting ? player.sprintSpeed : player.walkSpeed) * lerp(1, weapon.adsMoveMul, adsT);
+
+  if (move.lengthSq() > 0) {
+    move.normalize().multiplyScalar(speed * dt);
+    const newX = player.pos.x + move.x;
+    if (!collidesWithWall(newX, player.pos.z, player.radius, player.pos.y - 1.6)) {
+      player.pos.x = newX;
+    }
+    const newZ = player.pos.z + move.z;
+    if (!collidesWithWall(player.pos.x, newZ, player.radius, player.pos.y - 1.6)) {
+      player.pos.z = newZ;
+    }
+
+    // footsteps
+    player.stepTimer -= dt * (sprinting ? 1.6 : 1);
+    if (player.stepTimer <= 0 && player.onGround) {
+      sounds.step();
+      player.stepTimer = 0.45;
+    }
+  }
+
+  // clamp to arena
+  const bound = HALF - 1;
+  player.pos.x = Math.max(-bound, Math.min(bound, player.pos.x));
+  player.pos.z = Math.max(-bound, Math.min(bound, player.pos.z));
+
+  // jump
+  if (input.keys[' '] && player.onGround) {
+    player.velY = player.jumpForce;
+    player.onGround = false;
+    sounds.jump();
+  }
+
+  // gravity
+  player.velY -= player.gravity * dt;
+  player.pos.y += player.velY * dt;
+
+  // ground collision
+  const groundY = getGroundHeight(player.pos.x, player.pos.z) + 1.6;
+  if (player.pos.y <= groundY) {
+    if (!player.onGround && player.velY < -3) {
+      sounds.land();
+    }
+    player.pos.y = groundY;
+    player.velY = 0;
+    player.onGround = true;
+  } else {
+    player.onGround = false;
+  }
+
+  // camera
+  camera.position.copy(player.pos);
+  const view = getViewAngles(player.pitch, player.yaw);
+  camera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+
+  // zoom: only touch the projection matrix when the FOV actually changes
+  const aimFov = weapon.scoped ? (weapon.scopeFov as number) : weapon.adsFov;
+  const fov = lerp(HIP_FOV, aimFov, adsT);
+  if (camera.fov !== fov) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  updateCrosshair(adsT);
+  updateScope(adsT);
+
+  return {
+    moving: move.lengthSq() > 0 && player.onGround,
+    sprinting,
+  };
+}

@@ -1,0 +1,198 @@
+// Session implementations + entry points (createRoom / joinRoom / listRooms).
+import type Peer from 'peerjs';
+import type { DataConnection } from 'peerjs';
+import { Client } from './client';
+import { Host } from './host';
+import type { HostConn } from './host';
+import { createPeer, describePeerError, NetError, waitPeerOpen } from './transport';
+import { ROOM_PREFIX } from './protocol';
+import { findRandomSpawn } from '../world/spawn';
+import type {
+  ClientMsg, HostMsg, LobbyState, NetMode, PoseState, RoomConfig, RoomListing, Session, SessionEvents, TeamId,
+} from './protocol';
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LAN_HEARTBEAT_MS = 3000;
+
+function randomCode(): string {
+  let s = '';
+  for (let i = 0; i < 4; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)] ?? 'A';
+  return s;
+}
+
+function normalizeCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+class HostSession implements Session {
+  readonly isHost = true;
+  private left = false;
+  private hb: ReturnType<typeof setInterval> | null = null;
+  private readonly offLobby: () => void;
+
+  constructor(readonly mode: NetMode, private readonly peer: Peer, private readonly host: Host, readonly code: string) {
+    peer.on('connection', (c: DataConnection) => this.accept(c));
+    peer.on('disconnected', () => {
+      if (!this.left && !peer.destroyed) peer.reconnect();
+    });
+    peer.on('error', (e: unknown) => console.warn('[host] peer error', describePeerError(e).message));
+    peer.on('close', () => {
+      if (!this.left) this.host.events.emit('closed', 'Connection lost');
+    });
+    if (mode === 'lan') {
+      this.offLobby = host.events.on('lobby', () => void this.publish());
+      this.hb = setInterval(() => void this.publish(), LAN_HEARTBEAT_MS);
+      void this.publish();
+    } else {
+      this.offLobby = () => undefined;
+    }
+  }
+
+  get myId(): string { return this.host.selfId; }
+  get lobby(): LobbyState { return this.host.lobby; }
+  private get playing(): boolean { return this.host.lobby.phase === 'playing'; }
+
+  on<K extends keyof SessionEvents>(ev: K, fn: SessionEvents[K]): () => void {
+    return this.host.events.on(ev, fn);
+  }
+  setTeam(team: TeamId): void { this.host.setTeam(this.myId, team); }
+  startMatch(): void { this.host.startMatch(); }
+  sendPose(s: PoseState): void { if (this.playing) this.host.pose(this.myId, s); }
+  sendShot(m: Omit<Extract<ClientMsg, { t: 'shot' }>, 't'>): void { if (this.playing) this.host.shot(this.myId, m); }
+  sendHit(target: string, damage: number): void { if (this.playing) this.host.hit(this.myId, target, damage); }
+
+  leave(): void {
+    if (this.left) return;
+    this.left = true;
+    this.offLobby();
+    if (this.hb) clearInterval(this.hb);
+    if (this.mode === 'lan') {
+      fetch(`/lan/rooms/${encodeURIComponent(this.code)}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+    }
+    this.host.stop();
+    try { this.peer.destroy(); } catch { /* ignore */ }
+  }
+
+  private accept(c: DataConnection): void {
+    let registered = false;
+    const adapter: HostConn = {
+      id: c.peer,
+      send: (m: HostMsg) => { if (c.open) void c.send(m); },
+      close: () => { try { c.close(); } catch { /* ignore */ } },
+    };
+    const register = (): void => {
+      if (registered) return;
+      registered = true;
+      this.host.addConn(adapter);
+    };
+    c.on('data', (d: unknown) => { if (registered) this.host.handleMessage(c.peer, d); });
+    c.on('close', () => { if (registered) this.host.removeConn(c.peer); });
+    c.on('error', () => { if (registered) this.host.removeConn(c.peer); });
+    if (c.open) register();
+    else c.on('open', register);
+  }
+
+  private async publish(): Promise<void> {
+    if (this.left) return;
+    const l = this.host.lobby;
+    const body: RoomListing = {
+      code: this.code,
+      name: l.config.name,
+      players: l.players.length,
+      maxPlayers: l.config.maxPlayers,
+      maxScore: l.config.maxScore,
+      phase: l.phase,
+    };
+    try {
+      await fetch(`/lan/rooms/${encodeURIComponent(this.code)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        keepalive: true,
+      });
+    } catch { /* LAN server unreachable; retry on next heartbeat */ }
+  }
+}
+
+class ClientSession implements Session {
+  readonly isHost = false;
+  private playing = false;
+
+  constructor(readonly mode: NetMode, private readonly client: Client) {
+    client.events.on('start', () => { this.playing = true; });
+    client.events.on('end', () => { this.playing = false; });
+  }
+
+  get myId(): string { return this.client.myId; }
+  get code(): string { return this.client.code; }
+  get lobby(): LobbyState { return this.client.lobby; }
+
+  on<K extends keyof SessionEvents>(ev: K, fn: SessionEvents[K]): () => void {
+    return this.client.events.on(ev, fn);
+  }
+  setTeam(team: TeamId): void { this.client.send({ t: 'setTeam', team }); }
+  startMatch(): void { /* host only */ }
+  sendPose(s: PoseState): void { if (this.playing) this.client.send({ t: 'pose', s }); }
+  sendShot(m: Omit<Extract<ClientMsg, { t: 'shot' }>, 't'>): void {
+    if (this.playing) this.client.send({ t: 'shot', ...m });
+  }
+  sendHit(target: string, damage: number): void {
+    if (this.playing) this.client.send({ t: 'hit', target, damage });
+  }
+  leave(): void { this.client.leave(); }
+}
+
+export async function createRoom(mode: NetMode, playerName: string, config: RoomConfig): Promise<Session> {
+  let lastErr: Error = new NetError('Could not create room', 'unknown');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = randomCode();
+    const peer = createPeer(mode, ROOM_PREFIX + code);
+    try {
+      await waitPeerOpen(peer);
+    } catch (e) {
+      try { peer.destroy(); } catch { /* ignore */ }
+      lastErr = e instanceof Error ? e : lastErr;
+      if (e instanceof NetError && e.kind === 'unavailable-id') continue;
+      throw lastErr;
+    }
+    const host = new Host(peer.id, playerName, config, { spawnFinder: findRandomSpawn });
+    return new HostSession(mode, peer, host, code);
+  }
+  throw lastErr;
+}
+
+export async function joinRoom(mode: NetMode, playerName: string, code: string): Promise<Session> {
+  const c = normalizeCode(code);
+  if (!/^[A-Z0-9]{4}$/.test(c)) throw new Error('Room code must be 4 letters/digits');
+  const client = new Client(mode, c);
+  await client.connect(playerName);
+  return new ClientSession(mode, client);
+}
+
+export async function listRooms(mode: NetMode): Promise<RoomListing[]> {
+  if (mode !== 'lan') return [];
+  try {
+    const r = await fetch('/lan/rooms');
+    if (!r.ok) return [];
+    const data: unknown = await r.json();
+    if (!Array.isArray(data)) return [];
+    const out: RoomListing[] = [];
+    for (const d of data) {
+      if (typeof d !== 'object' || d === null) continue;
+      const o = d as Record<string, unknown>;
+      if (typeof o.code !== 'string' || typeof o.name !== 'string') continue;
+      const phase = o.phase === 'playing' || o.phase === 'ended' ? o.phase : 'lobby';
+      out.push({
+        code: o.code,
+        name: o.name,
+        players: Number(o.players) || 0,
+        maxPlayers: Number(o.maxPlayers) || 0,
+        maxScore: Number(o.maxScore) || 0,
+        phase,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}

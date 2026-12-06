@@ -1,0 +1,155 @@
+import { sounds } from '../audio/sounds';
+
+export type WeaponKey = 'pistol' | 'ar' | 'sniper';
+export type HitZone = 'head' | 'torso' | 'arm' | 'leg';
+
+// Player tiers: each one is a loadout of a sidearm (slot 1) and a primary (slot 2).
+export type TierKey = 'assault' | 'recon';
+
+export interface TierDefinition {
+  name: string;
+  desc: string;
+  weapons: [WeaponKey, WeaponKey]; // [sidearm, primary]
+}
+
+export const TIERS: Record<TierKey, TierDefinition> = {
+  assault: { name: 'ASSAULT', desc: 'Pistol + Assault Rifle', weapons: ['pistol', 'ar'] },
+  recon: { name: 'RECON', desc: 'Pistol + Sniper Rifle', weapons: ['pistol', 'sniper'] },
+};
+export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
+
+export interface RecoilPattern {
+  pitch: number;
+  sway: number;
+  growth: number;
+  maxScale: number;
+  maxPitch: number;
+  spreadGrowth: number;
+  maxSpreadScale: number;
+}
+
+export interface WeaponDefinition {
+  name: string;
+  magSize: number;
+  fireRate: number;
+  damage: number;
+  recoilKick: number;
+  recoilRecovery: number;
+  spread: number;
+  adsFov: number;
+  adsSpreadMul: number;
+  adsRecoilMul: number;
+  adsMoveMul: number;
+  adsEyeDist?: number;
+  scopeSensMul?: number;
+  scoped?: boolean;
+  scopeFov?: number;
+  // absolute damage per hit zone (enemies / players have 100 hp); overrides damage * zone multiplier
+  zoneDamage?: Record<HitZone, number>;
+  recoilPattern: RecoilPattern;
+  sound: () => void;
+  reloadTime: number;
+}
+
+// damage is the base per-hit damage; hit zones multiply it (see shooting.js).
+// Enemies have 100 hp: torso = 3 hits, headshot (x3) = one-shot.
+// recoilPattern: per-shot view kick (rad, positive = up) and sway (rad), scaled
+// by burst length (1 + shots * growth, capped at maxScale) and capped at maxPitch.
+// spreadGrowth / maxSpreadScale widen accuracy spread during sustained fire.
+// ADS (aim down sights) multipliers, applied by blend as the player aims:
+//   adsFov: field of view when fully aimed (hip FOV is 75)
+//   adsSpreadMul: spread multiplier when fully aimed (relative to hip spread)
+//   adsRecoilMul: view kick / sway multiplier when fully aimed
+//   adsMoveMul: walk speed multiplier when fully aimed
+export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
+  pistol: {
+    name: 'Desert Eagle',
+    magSize: 12,
+    fireRate: 0.25,
+    damage: 34,
+    recoilKick: 0.06,
+    recoilRecovery: 8,
+    spread: 0.005,
+    adsFov: 55,
+    adsSpreadMul: 0.25,
+    adsRecoilMul: 0.6,
+    adsMoveMul: 0.6,
+    recoilPattern: {
+      pitch: 0.035,
+      sway: 0.012,
+      growth: 0.1,
+      maxScale: 1.8,
+      maxPitch: 0.25,
+      spreadGrowth: 0.04,
+      maxSpreadScale: 1.5,
+    },
+    sound: sounds.pistolShot,
+    reloadTime: 1.4,
+  },
+  ar: {
+    name: 'M4A1',
+    magSize: 35,
+    fireRate: 0.08,
+    damage: 34,
+    recoilKick: 0.03,
+    recoilRecovery: 12,
+    spread: 0.012,
+    // COD-style assault-rifle scope: the gun stays visible and you look through the scope's
+    // eyepiece (adsEyeDist = distance from the eye to the eyepiece lens). ~2.4x zoom.
+    adsFov: 35,
+    adsEyeDist: 0.34,
+    scopeSensMul: 0.8,
+    // Sniper rifles: set `scoped: true` and `scopeFov` to show the full-screen
+    // circular scope overlay (js/ui/scope.ts) and hide the viewmodel while aimed.
+    scoped: false,
+    adsSpreadMul: 0.25,
+    adsRecoilMul: 0.6,
+    adsMoveMul: 0.6,
+    recoilPattern: {
+      pitch: 0.01,
+      sway: 0.005,
+      growth: 0.04,
+      maxScale: 2.5,
+      maxPitch: 0.3,
+      spreadGrowth: 0.05,
+      maxSpreadScale: 2.0,
+    },
+    sound: sounds.arShot,
+    reloadTime: 2.2,
+  },
+  // Bolt-action sniper rifle: full-screen scope, 30% hp on arm/leg, 65% on body, 100% on head.
+  sniper: {
+    name: 'AWP Sniper',
+    magSize: 5,
+    fireRate: 1.3,
+    damage: 65,
+    zoneDamage: { head: 100, torso: 65, arm: 30, leg: 30 },
+    recoilKick: 0.09,
+    recoilRecovery: 6,
+    spread: 0.03, // very inaccurate when hip-fired
+    adsFov: 20,
+    adsEyeDist: 0.3,
+    scoped: true,
+    scopeFov: 12,
+    scopeSensMul: 0.4,
+    adsSpreadMul: 0.01,
+    adsRecoilMul: 0.5,
+    adsMoveMul: 0.45,
+    recoilPattern: {
+      pitch: 0.04,
+      sway: 0.004,
+      growth: 0,
+      maxScale: 1,
+      maxPitch: 0.1,
+      spreadGrowth: 0,
+      maxSpreadScale: 1,
+    },
+    sound: sounds.sniperShot,
+    reloadTime: 2.8,
+  },
+};
+
+export function zoneDamage(weapon: WeaponDefinition, zone: HitZone): number {
+  if (weapon.zoneDamage) return weapon.zoneDamage[zone];
+  return weapon.damage * { head: 3, torso: 1, arm: 0.5, leg: 0.5 }[zone];
+}
