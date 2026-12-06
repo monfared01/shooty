@@ -1,4 +1,4 @@
-import { playTone, playNoise } from './audio';
+import { playTone, playNoise, playGunshot } from './audio';
 
 export interface SoundBank {
   pistolShot: () => void;
@@ -20,23 +20,45 @@ export interface SoundBank {
 
 export const sounds: SoundBank = {
   pistolShot: () => {
-    playNoise(0.08, 0.25, 3000);
-    playTone(180, 0.08, 'square', 0.15);
-    playTone(90, 0.12, 'sawtooth', 0.1);
+    playGunshot({
+      tail: 0.22,
+      volume: 0.45,
+      bodyFreq: 5000,
+      thumpStart: 220,
+      thumpEnd: 50,
+      crack: 1,
+    });
   },
   arShot: () => {
-    playNoise(0.06, 0.2, 4000);
-    playTone(220, 0.06, 'square', 0.12);
-    playTone(120, 0.1, 'sawtooth', 0.08);
+    playGunshot({
+      tail: 0.16,
+      volume: 0.4,
+      bodyFreq: 6000,
+      thumpStart: 180,
+      thumpEnd: 55,
+      crack: 0.9,
+    });
   },
   sniperShot: () => {
-    playNoise(0.25, 0.4, 1500);
-    playTone(110, 0.25, 'sawtooth', 0.25);
-    playTone(55, 0.4, 'square', 0.2);
+    playGunshot({
+      tail: 0.9,
+      volume: 0.6,
+      bodyFreq: 4000,
+      thumpStart: 140,
+      thumpEnd: 30,
+      crack: 1,
+      echo: true,
+    });
   },
   enemyShot: () => {
-    playNoise(0.07, 0.15, 2500);
-    playTone(150, 0.07, 'square', 0.08);
+    playGunshot({
+      tail: 0.18,
+      volume: 0.3,
+      bodyFreq: 3500,
+      thumpStart: 160,
+      thumpEnd: 50,
+      crack: 0.7,
+    });
   },
   hit: () => {
     playTone(800, 0.05, 'square', 0.12);
