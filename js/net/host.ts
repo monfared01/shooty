@@ -2,11 +2,16 @@
 // rules can be tested without WebRTC.
 import { Emitter } from './emitter';
 import { parseClientMsg, cleanName } from './validate';
-import {
-  MAX_PLAYERS, RESPAWN_SECONDS, STATE_HZ, TEAM_SPAWNS,
-} from './protocol';
+import { MAX_PLAYERS, RESPAWN_SECONDS, STATE_HZ, TEAM_SPAWNS } from './protocol';
 import type {
-  ClientMsg, HostMsg, LobbyState, PlayerInfo, PoseState, RoomConfig, SessionEvents, TeamId,
+  ClientMsg,
+  HostMsg,
+  LobbyState,
+  PlayerInfo,
+  PoseState,
+  RoomConfig,
+  SessionEvents,
+  TeamId,
 } from './protocol';
 
 export interface HostConn {
@@ -42,7 +47,10 @@ const JOIN_TIMEOUT_MS = 10000;
 export class Host {
   readonly events = new Emitter<SessionEvents>();
   private readonly players = new Map<string, Player>();
-  private readonly pending = new Map<string, { conn: HostConn; timer: ReturnType<typeof setTimeout> }>();
+  private readonly pending = new Map<
+    string,
+    { conn: HostConn; timer: ReturnType<typeof setTimeout> }
+  >();
   private readonly config: RoomConfig;
   private scores: [number, number] = [0, 0];
   private phase: LobbyState['phase'] = 'lobby';
@@ -52,7 +60,12 @@ export class Host {
   private readonly spawnFinder: HostOptions['spawnFinder'] | null;
   private readonly now: () => number;
 
-  constructor(readonly selfId: string, selfName: string, config: RoomConfig, opts: HostOptions = {}) {
+  constructor(
+    readonly selfId: string,
+    selfName: string,
+    config: RoomConfig,
+    opts: HostOptions = {},
+  ) {
     this.rand = opts.random ?? Math.random;
     this.spawnFinder = opts.spawnFinder ?? null;
     this.now = opts.now ?? Date.now;
@@ -62,7 +75,8 @@ export class Host {
       maxPlayers: Math.max(2, Math.min(MAX_PLAYERS, Math.floor(config.maxPlayers) || MAX_PLAYERS)),
     };
     this.addPlayer(selfId, cleanName(selfName), 0, null);
-    if (!opts.manualPoseFlush) this.poseTimer = setInterval(() => this.flushPoses(), 1000 / STATE_HZ);
+    if (!opts.manualPoseFlush)
+      this.poseTimer = setInterval(() => this.flushPoses(), 1000 / STATE_HZ);
   }
 
   // ---------------------------------------------------------------- state access
@@ -147,11 +161,20 @@ export class Host {
 
   private handlePlayerMsg(p: Player, msg: ClientMsg): void {
     switch (msg.t) {
-      case 'setTeam': this.setTeam(p.info.id, msg.team); break;
-      case 'pose': this.pose(p.info.id, msg.s); break;
-      case 'shot': this.shot(p.info.id, msg); break;
-      case 'hit': this.hit(p.info.id, msg.target, msg.damage); break;
-      default: break; // join (dup) / start (host only) ignored
+      case 'setTeam':
+        this.setTeam(p.info.id, msg.team);
+        break;
+      case 'pose':
+        this.pose(p.info.id, msg.s);
+        break;
+      case 'shot':
+        this.shot(p.info.id, msg);
+        break;
+      case 'hit':
+        this.hit(p.info.id, msg.target, msg.damage);
+        break;
+      default:
+        break; // join (dup) / start (host only) ignored
     }
   }
 
@@ -199,7 +222,15 @@ export class Host {
     const p = this.players.get(id);
     if (!p || this.phase !== 'playing' || !p.info.alive) return;
     const out: HostMsg = {
-      t: 'shot', id, weapon: m.weapon, ox: m.ox, oy: m.oy, oz: m.oz, dx: m.dx, dy: m.dy, dz: m.dz,
+      t: 'shot',
+      id,
+      weapon: m.weapon,
+      ox: m.ox,
+      oy: m.oy,
+      oz: m.oz,
+      dx: m.dx,
+      dy: m.dy,
+      dz: m.dz,
     };
     for (const o of this.players.values()) if (o !== p) this.sendTo(o, out);
   }
@@ -216,7 +247,13 @@ export class Host {
     if (shooter.hitTimes.length >= MAX_HITS_PER_SEC) return;
     shooter.hitTimes.push(t);
     target.hp = Math.max(0, target.hp - Math.min(MAX_DAMAGE, damage));
-    this.broadcast({ t: 'damage', target: targetId, attacker: shooterId, hp: target.hp, zoneKill: false });
+    this.broadcast({
+      t: 'damage',
+      target: targetId,
+      attacker: shooterId,
+      hp: target.hp,
+      zoneKill: false,
+    });
     if (target.hp > 0) return;
 
     target.info.alive = false;
@@ -225,11 +262,20 @@ export class Host {
     target.info.deaths++;
     shooter.info.kills++;
     this.scores[shooter.info.team]++;
-    this.broadcast({ t: 'kill', victim: targetId, killer: shooterId, scores: [this.scores[0], this.scores[1]] });
+    this.broadcast({
+      t: 'kill',
+      victim: targetId,
+      killer: shooterId,
+      scores: [this.scores[0], this.scores[1]],
+    });
     if (this.scores[shooter.info.team] >= this.config.maxScore) {
       this.phase = 'ended';
       this.clearRespawns();
-      this.broadcast({ t: 'end', winner: shooter.info.team, scores: [this.scores[0], this.scores[1]] });
+      this.broadcast({
+        t: 'end',
+        winner: shooter.info.team,
+        scores: [this.scores[0], this.scores[1]],
+      });
       this.broadcastLobby();
       return;
     }
@@ -287,7 +333,12 @@ export class Host {
   private addPlayer(id: string, name: string, team: TeamId, conn: HostConn | null): void {
     this.players.set(id, {
       info: { id, name, team, kills: 0, deaths: 0, alive: true },
-      hp: MAX_HP, pose: null, poseDirty: false, conn, hitTimes: [], respawnTimer: null,
+      hp: MAX_HP,
+      pose: null,
+      poseDirty: false,
+      conn,
+      hitTimes: [],
+      respawnTimer: null,
     });
   }
 
@@ -323,7 +374,12 @@ export class Host {
     const found = this.spawnFinder?.(this.rand);
     if (found) return found;
     const list = TEAM_SPAWNS[team];
-    const s = list[Math.floor(this.rand() * list.length) % list.length] ?? { x: 0, y: 0, z: 0, yaw: 0 };
+    const s = list[Math.floor(this.rand() * list.length) % list.length] ?? {
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+    };
     return { x: s.x, y: s.y, z: s.z, yaw: s.yaw };
   }
 
@@ -350,15 +406,32 @@ export class Host {
   private emitLocal(m: HostMsg): void {
     const e = this.events;
     switch (m.t) {
-      case 'lobby': e.emit('lobby', m.lobby); break;
-      case 'start': e.emit('start'); break;
-      case 'poses': e.emit('poses', m.poses); break;
-      case 'shot': e.emit('shot', m); break;
-      case 'damage': e.emit('damage', m); break;
-      case 'kill': e.emit('kill', m); break;
-      case 'respawn': e.emit('respawn', m); break;
-      case 'end': e.emit('end', m); break;
-      default: break; // welcome / reject are remote-only
+      case 'lobby':
+        e.emit('lobby', m.lobby);
+        break;
+      case 'start':
+        e.emit('start');
+        break;
+      case 'poses':
+        e.emit('poses', m.poses);
+        break;
+      case 'shot':
+        e.emit('shot', m);
+        break;
+      case 'damage':
+        e.emit('damage', m);
+        break;
+      case 'kill':
+        e.emit('kill', m);
+        break;
+      case 'respawn':
+        e.emit('respawn', m);
+        break;
+      case 'end':
+        e.emit('end', m);
+        break;
+      default:
+        break; // welcome / reject are remote-only
     }
   }
 }

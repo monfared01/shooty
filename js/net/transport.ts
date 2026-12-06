@@ -42,14 +42,19 @@ function errKind(e: unknown): string {
 export function describePeerError(e: unknown): NetError {
   const kind = errKind(e);
   switch (kind) {
-    case 'peer-unavailable': return new NetError('Room not found', kind);
-    case 'unavailable-id': return new NetError('Room code already in use', kind);
+    case 'peer-unavailable':
+      return new NetError('Room not found', kind);
+    case 'unavailable-id':
+      return new NetError('Room code already in use', kind);
     case 'network':
     case 'server-error':
     case 'socket-error':
-    case 'socket-closed': return new NetError('Cannot reach the signalling server', kind);
-    case 'browser-incompatible': return new NetError('Browser does not support WebRTC', kind);
-    default: return new NetError(e instanceof Error ? e.message : 'Connection error', kind);
+    case 'socket-closed':
+      return new NetError('Cannot reach the signalling server', kind);
+    case 'browser-incompatible':
+      return new NetError('Browser does not support WebRTC', kind);
+    default:
+      return new NetError(e instanceof Error ? e.message : 'Connection error', kind);
   }
 }
 
@@ -60,7 +65,10 @@ export function waitPeerOpen(peer: Peer, timeoutMs = NET_TIMEOUT_MS): Promise<st
       resolve(peer.id);
       return;
     }
-    const timer = setTimeout(() => done(new NetError('Timed out contacting the signalling server', 'timeout')), timeoutMs);
+    const timer = setTimeout(
+      () => done(new NetError('Timed out contacting the signalling server', 'timeout')),
+      timeoutMs,
+    );
     const onOpen = (id: string): void => done(null, id);
     const onErr = (e: unknown): void => done(describePeerError(e));
     function done(err: NetError | null, id?: string): void {
@@ -76,7 +84,11 @@ export function waitPeerOpen(peer: Peer, timeoutMs = NET_TIMEOUT_MS): Promise<st
 }
 
 /** Resolves when the data connection is open. Peer errors (e.g. peer-unavailable) reject. */
-export function waitConnOpen(peer: Peer, conn: DataConnection, timeoutMs = NET_TIMEOUT_MS): Promise<void> {
+export function waitConnOpen(
+  peer: Peer,
+  conn: DataConnection,
+  timeoutMs = NET_TIMEOUT_MS,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     if (conn.open) {
       resolve();

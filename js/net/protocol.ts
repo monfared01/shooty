@@ -54,7 +54,16 @@ export type ClientMsg =
   | { t: 'join'; name: string; team?: TeamId }
   | { t: 'setTeam'; team: TeamId }
   | { t: 'pose'; s: PoseState }
-  | { t: 'shot'; weapon: string; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } // cosmetic fire event
+  | {
+      t: 'shot';
+      weapon: string;
+      ox: number;
+      oy: number;
+      oz: number;
+      dx: number;
+      dy: number;
+      dz: number;
+    } // cosmetic fire event
   | { t: 'hit'; target: string; damage: number } // shooter-reported damage, host validates (alive, different team, sane damage, rate)
   | { t: 'start' }; // host only (also callable locally)
 
@@ -65,7 +74,17 @@ export type HostMsg =
   | { t: 'reject'; reason: string }
   | { t: 'start' } // match begins; clients spawn
   | { t: 'poses'; poses: Record<string, PoseState> } // everyone except the receiver
-  | { t: 'shot'; id: string; weapon: string; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number }
+  | {
+      t: 'shot';
+      id: string;
+      weapon: string;
+      ox: number;
+      oy: number;
+      oz: number;
+      dx: number;
+      dy: number;
+      dz: number;
+    }
   | { t: 'damage'; target: string; attacker: string; hp: number; zoneKill: boolean } // hp = target's hp after hit
   | { t: 'kill'; victim: string; killer: string; scores: [number, number] }
   | { t: 'respawn'; id: string; x: number; y: number; z: number; yaw: number }
@@ -73,8 +92,18 @@ export type HostMsg =
 
 // Spawn points per team (feet-level x,z,y). Opposite map ends; verify against world/map.ts walls.
 export const TEAM_SPAWNS: Record<TeamId, { x: number; y: number; z: number; yaw: number }[]> = {
-  0: [ { x: -18, y: 0, z: 18, yaw: 0 }, { x: -10, y: 0, z: 20, yaw: 0 }, { x: -20, y: 0, z: 10, yaw: 0 }, { x: -14, y: 0, z: 14, yaw: 0 } ],
-  1: [ { x: 18, y: 0, z: -18, yaw: Math.PI }, { x: 10, y: 0, z: -20, yaw: Math.PI }, { x: 20, y: 0, z: -10, yaw: Math.PI }, { x: 14, y: 0, z: -14, yaw: Math.PI } ],
+  0: [
+    { x: -18, y: 0, z: 18, yaw: 0 },
+    { x: -10, y: 0, z: 20, yaw: 0 },
+    { x: -20, y: 0, z: 10, yaw: 0 },
+    { x: -14, y: 0, z: 14, yaw: 0 },
+  ],
+  1: [
+    { x: 18, y: 0, z: -18, yaw: Math.PI },
+    { x: 10, y: 0, z: -20, yaw: Math.PI },
+    { x: 20, y: 0, z: -10, yaw: Math.PI },
+    { x: 14, y: 0, z: -14, yaw: Math.PI },
+  ],
 };
 
 // ---------------------------------------------------------------------------------------

@@ -52,16 +52,14 @@ function lanUrls(port: number, protocol: string): string[] {
   const urls: string[] = [];
   for (const infos of Object.values(networkInterfaces())) {
     for (const info of infos ?? []) {
-      if (info.family === 'IPv4' && !info.internal) urls.push(`${protocol}://${info.address}:${port}`);
+      if (info.family === 'IPv4' && !info.internal)
+        urls.push(`${protocol}://${info.address}:${port}`);
     }
   }
   return urls;
 }
 
-function attachLan(
-  server: ViteDevServer | PreviewServer,
-  httpServer: HttpServer | null,
-): void {
+function attachLan(server: ViteDevServer | PreviewServer, httpServer: HttpServer | null): void {
   if (!httpServer) {
     console.warn('[lan] no HTTP server available (middleware mode?); LAN multiplayer disabled');
     return;
@@ -154,7 +152,7 @@ function attachLan(
   else httpServer.once('listening', printUrls);
 }
 
-export function lanPlugin(): Plugin {
+export function lanPlugind(): Plugin {
   return {
     name: 'tfps-lan',
     configureServer(server) {

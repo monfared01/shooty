@@ -5,17 +5,44 @@ import type { HostMsg } from './protocol';
 
 function conn(id: string): HostConn & { log: HostMsg[] } {
   const log: HostMsg[] = [];
-  return { id, log, send: (m) => { log.push(m); }, close: () => undefined };
+  return {
+    id,
+    log,
+    send: (m) => {
+      log.push(m);
+    },
+    close: () => undefined,
+  };
 }
-function ok(c: boolean, m: string): void { if (!c) { console.error('FAIL', m); process.exitCode = 1; } else console.log('ok', m); }
+function ok(c: boolean, m: string): void {
+  if (!c) {
+    console.error('FAIL', m);
+    process.exitCode = 1;
+  } else console.log('ok', m);
+}
 
-const h = new Host('tfps-AAAA', 'host', { name: 'r', maxScore: 2, maxPlayers: 3 }, { manualPoseFlush: true });
-const a = conn('a'), b = conn('b'), c = conn('c');
-for (const x of [a, b, c]) { h.addConn(x); h.handleMessage(x.id, { t: 'join', name: x.id, team: 0 }); }
+const h = new Host(
+  'tfps-AAAA',
+  'host',
+  { name: 'r', maxScore: 2, maxPlayers: 3 },
+  { manualPoseFlush: true },
+);
+const a = conn('a'),
+  b = conn('b'),
+  c = conn('c');
+for (const x of [a, b, c]) {
+  h.addConn(x);
+  h.handleMessage(x.id, { t: 'join', name: x.id, team: 0 });
+}
 const l = h.lobby;
 ok(l.players.length === 3, 'full at 3');
 ok(c.log[0]?.t === 'reject', 'third rejected');
-ok(Math.abs(l.players.filter((p) => p.team === 0).length - l.players.filter((p) => p.team === 1).length) <= 1, 'balanced');
+ok(
+  Math.abs(
+    l.players.filter((p) => p.team === 0).length - l.players.filter((p) => p.team === 1).length,
+  ) <= 1,
+  'balanced',
+);
 h.handleMessage('zzz', { t: 'hit', target: 'a', damage: 5 });
 h.startMatch();
 const team = (id: string) => h.lobby.players.find((p) => p.id === id)!.team;

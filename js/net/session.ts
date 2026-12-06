@@ -8,7 +8,16 @@ import { createPeer, describePeerError, NetError, waitPeerOpen } from './transpo
 import { ROOM_PREFIX } from './protocol';
 import { findRandomSpawn } from '../world/spawn';
 import type {
-  ClientMsg, HostMsg, LobbyState, NetMode, PoseState, RoomConfig, RoomListing, Session, SessionEvents, TeamId,
+  ClientMsg,
+  HostMsg,
+  LobbyState,
+  NetMode,
+  PoseState,
+  RoomConfig,
+  RoomListing,
+  Session,
+  SessionEvents,
+  TeamId,
 } from './protocol';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,12 +39,19 @@ class HostSession implements Session {
   private hb: ReturnType<typeof setInterval> | null = null;
   private readonly offLobby: () => void;
 
-  constructor(readonly mode: NetMode, private readonly peer: Peer, private readonly host: Host, readonly code: string) {
+  constructor(
+    readonly mode: NetMode,
+    private readonly peer: Peer,
+    private readonly host: Host,
+    readonly code: string,
+  ) {
     peer.on('connection', (c: DataConnection) => this.accept(c));
     peer.on('disconnected', () => {
       if (!this.left && !peer.destroyed) peer.reconnect();
     });
-    peer.on('error', (e: unknown) => console.warn('[host] peer error', describePeerError(e).message));
+    peer.on('error', (e: unknown) =>
+      console.warn('[host] peer error', describePeerError(e).message),
+    );
     peer.on('close', () => {
       if (!this.left) this.host.events.emit('closed', 'Connection lost');
     });
@@ -48,18 +64,34 @@ class HostSession implements Session {
     }
   }
 
-  get myId(): string { return this.host.selfId; }
-  get lobby(): LobbyState { return this.host.lobby; }
-  private get playing(): boolean { return this.host.lobby.phase === 'playing'; }
+  get myId(): string {
+    return this.host.selfId;
+  }
+  get lobby(): LobbyState {
+    return this.host.lobby;
+  }
+  private get playing(): boolean {
+    return this.host.lobby.phase === 'playing';
+  }
 
   on<K extends keyof SessionEvents>(ev: K, fn: SessionEvents[K]): () => void {
     return this.host.events.on(ev, fn);
   }
-  setTeam(team: TeamId): void { this.host.setTeam(this.myId, team); }
-  startMatch(): void { this.host.startMatch(); }
-  sendPose(s: PoseState): void { if (this.playing) this.host.pose(this.myId, s); }
-  sendShot(m: Omit<Extract<ClientMsg, { t: 'shot' }>, 't'>): void { if (this.playing) this.host.shot(this.myId, m); }
-  sendHit(target: string, damage: number): void { if (this.playing) this.host.hit(this.myId, target, damage); }
+  setTeam(team: TeamId): void {
+    this.host.setTeam(this.myId, team);
+  }
+  startMatch(): void {
+    this.host.startMatch();
+  }
+  sendPose(s: PoseState): void {
+    if (this.playing) this.host.pose(this.myId, s);
+  }
+  sendShot(m: Omit<Extract<ClientMsg, { t: 'shot' }>, 't'>): void {
+    if (this.playing) this.host.shot(this.myId, m);
+  }
+  sendHit(target: string, damage: number): void {
+    if (this.playing) this.host.hit(this.myId, target, damage);
+  }
 
   leave(): void {
     if (this.left) return;
@@ -67,27 +99,48 @@ class HostSession implements Session {
     this.offLobby();
     if (this.hb) clearInterval(this.hb);
     if (this.mode === 'lan') {
-      fetch(`/lan/rooms/${encodeURIComponent(this.code)}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+      fetch(`/lan/rooms/${encodeURIComponent(this.code)}`, {
+        method: 'DELETE',
+        keepalive: true,
+      }).catch(() => undefined);
     }
     this.host.stop();
-    try { this.peer.destroy(); } catch { /* ignore */ }
+    try {
+      this.peer.destroy();
+    } catch {
+      /* ignore */
+    }
   }
 
   private accept(c: DataConnection): void {
     let registered = false;
     const adapter: HostConn = {
       id: c.peer,
-      send: (m: HostMsg) => { if (c.open) void c.send(m); },
-      close: () => { try { c.close(); } catch { /* ignore */ } },
+      send: (m: HostMsg) => {
+        if (c.open) void c.send(m);
+      },
+      close: () => {
+        try {
+          c.close();
+        } catch {
+          /* ignore */
+        }
+      },
     };
     const register = (): void => {
       if (registered) return;
       registered = true;
       this.host.addConn(adapter);
     };
-    c.on('data', (d: unknown) => { if (registered) this.host.handleMessage(c.peer, d); });
-    c.on('close', () => { if (registered) this.host.removeConn(c.peer); });
-    c.on('error', () => { if (registered) this.host.removeConn(c.peer); });
+    c.on('data', (d: unknown) => {
+      if (registered) this.host.handleMessage(c.peer, d);
+    });
+    c.on('close', () => {
+      if (registered) this.host.removeConn(c.peer);
+    });
+    c.on('error', () => {
+      if (registered) this.host.removeConn(c.peer);
+    });
     if (c.open) register();
     else c.on('open', register);
   }
@@ -110,7 +163,9 @@ class HostSession implements Session {
         body: JSON.stringify(body),
         keepalive: true,
       });
-    } catch { /* LAN server unreachable; retry on next heartbeat */ }
+    } catch {
+      /* LAN server unreachable; retry on next heartbeat */
+    }
   }
 }
 
@@ -118,31 +173,56 @@ class ClientSession implements Session {
   readonly isHost = false;
   private playing = false;
 
-  constructor(readonly mode: NetMode, private readonly client: Client) {
-    client.events.on('start', () => { this.playing = true; });
-    client.events.on('end', () => { this.playing = false; });
+  constructor(
+    readonly mode: NetMode,
+    private readonly client: Client,
+  ) {
+    client.events.on('start', () => {
+      this.playing = true;
+    });
+    client.events.on('end', () => {
+      this.playing = false;
+    });
   }
 
-  get myId(): string { return this.client.myId; }
-  get code(): string { return this.client.code; }
-  get lobby(): LobbyState { return this.client.lobby; }
+  get myId(): string {
+    return this.client.myId;
+  }
+  get code(): string {
+    return this.client.code;
+  }
+  get lobby(): LobbyState {
+    return this.client.lobby;
+  }
 
   on<K extends keyof SessionEvents>(ev: K, fn: SessionEvents[K]): () => void {
     return this.client.events.on(ev, fn);
   }
-  setTeam(team: TeamId): void { this.client.send({ t: 'setTeam', team }); }
-  startMatch(): void { /* host only */ }
-  sendPose(s: PoseState): void { if (this.playing) this.client.send({ t: 'pose', s }); }
+  setTeam(team: TeamId): void {
+    this.client.send({ t: 'setTeam', team });
+  }
+  startMatch(): void {
+    /* host only */
+  }
+  sendPose(s: PoseState): void {
+    if (this.playing) this.client.send({ t: 'pose', s });
+  }
   sendShot(m: Omit<Extract<ClientMsg, { t: 'shot' }>, 't'>): void {
     if (this.playing) this.client.send({ t: 'shot', ...m });
   }
   sendHit(target: string, damage: number): void {
     if (this.playing) this.client.send({ t: 'hit', target, damage });
   }
-  leave(): void { this.client.leave(); }
+  leave(): void {
+    this.client.leave();
+  }
 }
 
-export async function createRoom(mode: NetMode, playerName: string, config: RoomConfig): Promise<Session> {
+export async function createRoom(
+  mode: NetMode,
+  playerName: string,
+  config: RoomConfig,
+): Promise<Session> {
   let lastErr: Error = new NetError('Could not create room', 'unknown');
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = randomCode();
@@ -150,7 +230,11 @@ export async function createRoom(mode: NetMode, playerName: string, config: Room
     try {
       await waitPeerOpen(peer);
     } catch (e) {
-      try { peer.destroy(); } catch { /* ignore */ }
+      try {
+        peer.destroy();
+      } catch {
+        /* ignore */
+      }
       lastErr = e instanceof Error ? e : lastErr;
       if (e instanceof NetError && e.kind === 'unavailable-id') continue;
       throw lastErr;

@@ -18,8 +18,11 @@ export function parseTeam(v: unknown): TeamId | null {
 
 export function cleanName(v: unknown): string {
   if (typeof v !== 'string') return 'Player';
-  // eslint-disable-next-line no-control-regex
-  const s = v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
+  const s = v
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+    .trim()
+    .slice(0, 16);
   return s || 'Player';
 }
 
@@ -29,11 +32,24 @@ function str(v: unknown, max: number): string | null {
 
 export function parsePose(v: unknown): PoseState | null {
   if (!isRecord(v)) return null;
-  const x = num(v.x), y = num(v.y), z = num(v.z);
-  const yaw = num(v.yaw, 1e6), pitch = num(v.pitch, 1e6);
+  const x = num(v.x),
+    y = num(v.y),
+    z = num(v.z);
+  const yaw = num(v.yaw, 1e6),
+    pitch = num(v.pitch, 1e6);
   const weapon = str(v.weapon, 32);
-  if (x === null || y === null || z === null || yaw === null || pitch === null || weapon === null) return null;
-  return { x, y, z, yaw, pitch, moving: v.moving === true, sprinting: v.sprinting === true, weapon };
+  if (x === null || y === null || z === null || yaw === null || pitch === null || weapon === null)
+    return null;
+  return {
+    x,
+    y,
+    z,
+    yaw,
+    pitch,
+    moving: v.moving === true,
+    sprinting: v.sprinting === true,
+    weapon,
+  };
 }
 
 export function parseClientMsg(raw: unknown): ClientMsg | null {
@@ -41,7 +57,9 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
   switch (raw.t) {
     case 'join': {
       const team = parseTeam(raw.team);
-      return team === null ? { t: 'join', name: cleanName(raw.name) } : { t: 'join', name: cleanName(raw.name), team };
+      return team === null
+        ? { t: 'join', name: cleanName(raw.name) }
+        : { t: 'join', name: cleanName(raw.name), team };
     }
     case 'setTeam': {
       const team = parseTeam(raw.team);
@@ -53,9 +71,22 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     }
     case 'shot': {
       const weapon = str(raw.weapon, 32);
-      const ox = num(raw.ox), oy = num(raw.oy), oz = num(raw.oz);
-      const dx = num(raw.dx, 1000), dy = num(raw.dy, 1000), dz = num(raw.dz, 1000);
-      if (weapon === null || ox === null || oy === null || oz === null || dx === null || dy === null || dz === null) return null;
+      const ox = num(raw.ox),
+        oy = num(raw.oy),
+        oz = num(raw.oz);
+      const dx = num(raw.dx, 1000),
+        dy = num(raw.dy, 1000),
+        dz = num(raw.dz, 1000);
+      if (
+        weapon === null ||
+        ox === null ||
+        oy === null ||
+        oz === null ||
+        dx === null ||
+        dy === null ||
+        dz === null
+      )
+        return null;
       return { t: 'shot', weapon, ox, oy, oz, dx, dy, dz };
     }
     case 'hit': {
@@ -73,7 +104,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
 
 function parseScores(v: unknown): [number, number] | null {
   if (!Array.isArray(v)) return null;
-  const a = num(v[0], 1e6), b = num(v[1], 1e6);
+  const a = num(v[0], 1e6),
+    b = num(v[1], 1e6);
   return a === null || b === null ? null : [a, b];
 }
 
@@ -81,7 +113,8 @@ function parsePlayer(v: unknown): PlayerInfo | null {
   if (!isRecord(v)) return null;
   const id = str(v.id, 64);
   const team = parseTeam(v.team);
-  const kills = num(v.kills, 1e6), deaths = num(v.deaths, 1e6);
+  const kills = num(v.kills, 1e6),
+    deaths = num(v.deaths, 1e6);
   if (id === null || team === null || kills === null || deaths === null) return null;
   return { id, name: cleanName(v.name), team, kills, deaths, alive: v.alive !== false };
 }
@@ -90,8 +123,10 @@ export function parseLobby(v: unknown): LobbyState | null {
   if (!isRecord(v) || !isRecord(v.config) || !Array.isArray(v.players)) return null;
   const scores = parseScores(v.scores);
   const phase = v.phase;
-  if (scores === null || (phase !== 'lobby' && phase !== 'playing' && phase !== 'ended')) return null;
-  const maxScore = num(v.config.maxScore, 1e6), maxPlayers = num(v.config.maxPlayers, 64);
+  if (scores === null || (phase !== 'lobby' && phase !== 'playing' && phase !== 'ended'))
+    return null;
+  const maxScore = num(v.config.maxScore, 1e6),
+    maxPlayers = num(v.config.maxPlayers, 64);
   if (maxScore === null || maxPlayers === null) return null;
   const players: PlayerInfo[] = [];
   for (const p of v.players.slice(0, 64)) {
@@ -99,7 +134,11 @@ export function parseLobby(v: unknown): LobbyState | null {
     if (pi) players.push(pi);
   }
   return {
-    config: { name: typeof v.config.name === 'string' ? v.config.name.slice(0, 32) : 'Room', maxScore, maxPlayers },
+    config: {
+      name: typeof v.config.name === 'string' ? v.config.name.slice(0, 32) : 'Room',
+      maxScore,
+      maxPlayers,
+    },
     players,
     scores,
     phase,
@@ -119,7 +158,10 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
       return lobby ? { t: 'lobby', lobby } : null;
     }
     case 'reject':
-      return { t: 'reject', reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 100) : 'Rejected' };
+      return {
+        t: 'reject',
+        reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 100) : 'Rejected',
+      };
     case 'start':
       return { t: 'start' };
     case 'poses': {
@@ -135,22 +177,39 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
       const id = str(raw.id, 64);
       const m = parseClientMsg({ ...raw, t: 'shot' });
       if (id === null || !m || m.t !== 'shot') return null;
-      return { t: 'shot', id, weapon: m.weapon, ox: m.ox, oy: m.oy, oz: m.oz, dx: m.dx, dy: m.dy, dz: m.dz };
+      return {
+        t: 'shot',
+        id,
+        weapon: m.weapon,
+        ox: m.ox,
+        oy: m.oy,
+        oz: m.oz,
+        dx: m.dx,
+        dy: m.dy,
+        dz: m.dz,
+      };
     }
     case 'damage': {
-      const target = str(raw.target, 64), attacker = str(raw.attacker, 64);
+      const target = str(raw.target, 64),
+        attacker = str(raw.attacker, 64);
       const hp = num(raw.hp, 1e6);
       if (target === null || attacker === null || hp === null) return null;
       return { t: 'damage', target, attacker, hp, zoneKill: raw.zoneKill === true };
     }
     case 'kill': {
-      const victim = str(raw.victim, 64), killer = str(raw.killer, 64);
+      const victim = str(raw.victim, 64),
+        killer = str(raw.killer, 64);
       const scores = parseScores(raw.scores);
-      return victim !== null && killer !== null && scores ? { t: 'kill', victim, killer, scores } : null;
+      return victim !== null && killer !== null && scores
+        ? { t: 'kill', victim, killer, scores }
+        : null;
     }
     case 'respawn': {
       const id = str(raw.id, 64);
-      const x = num(raw.x), y = num(raw.y), z = num(raw.z), yaw = num(raw.yaw, 1e6);
+      const x = num(raw.x),
+        y = num(raw.y),
+        z = num(raw.z),
+        yaw = num(raw.yaw, 1e6);
       if (id === null || x === null || y === null || z === null || yaw === null) return null;
       return { t: 'respawn', id, x, y, z, yaw };
     }

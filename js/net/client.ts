@@ -2,7 +2,14 @@
 import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import { Emitter } from './emitter';
-import { createPeer, describePeerError, NET_TIMEOUT_MS, NetError, waitConnOpen, waitPeerOpen } from './transport';
+import {
+  createPeer,
+  describePeerError,
+  NET_TIMEOUT_MS,
+  NetError,
+  waitConnOpen,
+  waitPeerOpen,
+} from './transport';
 import { parseHostMsg } from './validate';
 import { ROOM_PREFIX } from './protocol';
 import type { ClientMsg, HostMsg, LobbyState, NetMode, SessionEvents, TeamId } from './protocol';
@@ -10,7 +17,12 @@ import type { ClientMsg, HostMsg, LobbyState, NetMode, SessionEvents, TeamId } f
 export class Client {
   readonly events = new Emitter<SessionEvents>();
   myId = '';
-  lobby: LobbyState = { config: { name: '', maxScore: 0, maxPlayers: 0 }, players: [], scores: [0, 0], phase: 'lobby' };
+  lobby: LobbyState = {
+    config: { name: '', maxScore: 0, maxPlayers: 0 },
+    players: [],
+    scores: [0, 0],
+    phase: 'lobby',
+  };
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
   private leaving = false;
@@ -18,7 +30,10 @@ export class Client {
   private onWelcome: ((m: Extract<HostMsg, { t: 'welcome' }>) => void) | null = null;
   private onReject: ((reason: string) => void) | null = null;
 
-  constructor(readonly mode: NetMode, readonly code: string) {}
+  constructor(
+    readonly mode: NetMode,
+    readonly code: string,
+  ) {}
 
   /** Connects, joins and resolves after the host's welcome. Throws readable errors. */
   async connect(name: string, team?: TeamId): Promise<void> {
@@ -42,10 +57,22 @@ export class Client {
       await waitConnOpen(peer, conn);
 
       const welcome = new Promise<Extract<HostMsg, { t: 'welcome' }>>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new NetError('Host did not respond', 'timeout')), NET_TIMEOUT_MS);
-        this.onWelcome = (m) => { clearTimeout(timer); resolve(m); };
-        this.onReject = (r) => { clearTimeout(timer); reject(new NetError(r, 'rejected')); };
-        conn.on('close', () => { clearTimeout(timer); reject(new NetError('Connection closed', 'closed')); });
+        const timer = setTimeout(
+          () => reject(new NetError('Host did not respond', 'timeout')),
+          NET_TIMEOUT_MS,
+        );
+        this.onWelcome = (m) => {
+          clearTimeout(timer);
+          resolve(m);
+        };
+        this.onReject = (r) => {
+          clearTimeout(timer);
+          reject(new NetError(r, 'rejected'));
+        };
+        conn.on('close', () => {
+          clearTimeout(timer);
+          reject(new NetError('Connection closed', 'closed'));
+        });
       });
       const join: ClientMsg = team === undefined ? { t: 'join', name } : { t: 'join', name, team };
       void conn.send(join);
@@ -79,8 +106,16 @@ export class Client {
   }
 
   private destroy(): void {
-    try { this.conn?.close(); } catch { /* ignore */ }
-    try { this.peer?.destroy(); } catch { /* ignore */ }
+    try {
+      this.conn?.close();
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.peer?.destroy();
+    } catch {
+      /* ignore */
+    }
   }
 
   private emitClosed(reason: string): void {
@@ -94,7 +129,9 @@ export class Client {
     const m = parseHostMsg(raw);
     if (!m) return;
     switch (m.t) {
-      case 'welcome': this.onWelcome?.(m); break;
+      case 'welcome':
+        this.onWelcome?.(m);
+        break;
       case 'reject': {
         if (this.onReject) this.onReject(m.reason);
         else this.emitClosed(m.reason);
@@ -108,12 +145,24 @@ export class Client {
         this.lobby = { ...this.lobby, phase: 'playing' };
         this.events.emit('start');
         break;
-      case 'poses': this.events.emit('poses', m.poses); break;
-      case 'shot': this.events.emit('shot', m); break;
-      case 'damage': this.events.emit('damage', m); break;
-      case 'kill': this.events.emit('kill', m); break;
-      case 'respawn': this.events.emit('respawn', m); break;
-      case 'end': this.events.emit('end', m); break;
+      case 'poses':
+        this.events.emit('poses', m.poses);
+        break;
+      case 'shot':
+        this.events.emit('shot', m);
+        break;
+      case 'damage':
+        this.events.emit('damage', m);
+        break;
+      case 'kill':
+        this.events.emit('kill', m);
+        break;
+      case 'respawn':
+        this.events.emit('respawn', m);
+        break;
+      case 'end':
+        this.events.emit('end', m);
+        break;
     }
   }
 }

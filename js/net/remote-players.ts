@@ -1,12 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera } from '../core/scene';
 import { buildEnemyModel } from '../models/characters/enemy';
-import {
-  animateWalk,
-  poseUpper,
-  triggerShotFx,
-  type EnemyUserData,
-} from '../systems/enemy-ai';
+import { animateWalk, poseUpper, triggerShotFx, type EnemyUserData } from '../systems/enemy-ai';
 import { sounds } from '../audio/sounds';
 import { TEAM_COLORS, TEAM_NAMES } from './protocol';
 import type { PoseState, TeamId } from './protocol';
@@ -237,6 +232,19 @@ export function avatarShot(id: string): void {
 export function avatarDamaged(id: string): void {
   const av = avatars.get(id);
   if (av) av.hitFlash = HIT_FLASH_TIME;
+}
+
+export function getAvatarPosition(id: string): THREE.Vector3 | undefined {
+  return avatars.get(id)?.group.position;
+}
+
+// Live avatars for the minimap (position group, team, alive/visible).
+export function getAvatarList(): { group: THREE.Group; team: TeamId; alive: boolean }[] {
+  return [...avatars.values()].map((a) => ({
+    group: a.group,
+    team: a.team,
+    alive: !a.dead && a.group.visible,
+  }));
 }
 
 export function getAvatarTeam(id: string): TeamId | undefined {
