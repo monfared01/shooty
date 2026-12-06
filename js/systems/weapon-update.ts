@@ -50,6 +50,11 @@ const ADS_DEFAULT: Record<WeaponKey, AdsDefault> = {
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)
 let sprintT = 0;
 
+function smooth(e0: number, e1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
 export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): void {
   // ---- weapon cooldowns ----
   if (game.weapon.shootCooldown > 0) game.weapon.shootCooldown -= dt;
@@ -115,7 +120,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   // eye (COD-style: the weapon stays visible and you look through the scope from a short distance)
   const eyepiece = model && (model.userData.scopeEyepiece as THREE.Object3D | null | undefined);
   const eyeDist = WEAPONS[key].adsEyeDist;
-  if (eyepiece && eyeDist) adsZ = -eyeDist - eyepiece.position.z;
+  // sniper: phase 1 (adsT 0..0.65) raises the gun to the eye, phase 2 pushes the eyepiece right up
+  // to the camera as the full-screen scope fades in (see ui/scope.ts)
+  const sniper = WEAPONS[key].scoped === true;
+  const poseT = sniper ? smooth(0, 0.65, adsT) : adsT;
+  if (eyepiece && eyeDist) {
+    const d = sniper ? lerp(eyeDist, 0.03, smooth(0.6, 1, adsT)) : eyeDist;
+    adsZ = -d - eyepiece.position.z;
+  }
   // recoil kick on the viewmodel is 40% weaker while aimed
   const kick = game.weapon.recoil * lerp(1, 0.6, adsT);
 
@@ -127,15 +139,15 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
 
   // hipness: 1 at hip, 0 when fully aimed. Sprint / reload / switch tilts and the
   // hip yaw fade out so the aimed gun is perfectly straight. Recoil kick is kept.
-  const hip = 1 - adsT;
+  const hip = 1 - poseT;
   const dip = (pose.tilt * 0.25 + swing * 0.35 + sp * sprintPose.dip) * hip;
   const rot = (pose.tilt * 0.6 + swing * 0.4 + sp * sprintPose.rotX) * hip;
 
   gunGroup.position.x =
-    lerp(baseGunX, 0, adsT) + Math.sin(bobT) * bobAmt + sp * sprintPose.posX * hip;
+    lerp(baseGunX, 0, poseT) + Math.sin(bobT) * bobAmt + sp * sprintPose.posX * hip;
   gunGroup.position.y =
-    lerp(baseGunY, adsY, adsT) + Math.abs(Math.cos(bobT)) * bobAmt - dip + kick * 0.3;
-  gunGroup.position.z = lerp(baseGunZ, adsZ, adsT) + kick * 1.5 + sp * sprintPose.posZ * hip;
+    lerp(baseGunY, adsY, poseT) + Math.abs(Math.cos(bobT)) * bobAmt - dip + kick * 0.3;
+  gunGroup.position.z = lerp(baseGunZ, adsZ, poseT) + kick * 1.5 + sp * sprintPose.posZ * hip;
   gunGroup.rotation.x = -kick * 2 + rot;
   gunGroup.rotation.y = (0.05 + sp * sprintPose.rotY) * hip;
   gunGroup.rotation.z = (pose.tilt * 0.18 + sp * sprintPose.rotZ) * hip;

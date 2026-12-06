@@ -15,7 +15,7 @@ export interface ScopeSway {
 
 const overlayEl = document.getElementById('scopeOverlay') as HTMLElement;
 
-const SCOPE_FADE_START = 0.75; // overlay starts fading in at this ADS blend
+const SCOPE_FADE_START = 0.85; // overlay starts fading in at this ADS blend
 const GUN_HIDE_AT = 0.99; // viewmodel hidden once the scope is fully shown
 const SWAY_AMP = 0.0015; // rad, peak breathing sway while scoped
 
