@@ -1,10 +1,10 @@
 import { sounds } from '../audio/sounds';
 
-export type WeaponKey = 'pistol' | 'ar' | 'sniper';
+export type WeaponKey = 'pistol' | 'ar' | 'sniper' | 'mp5';
 export type HitZone = 'head' | 'torso' | 'arm' | 'leg';
 
 // Player kits: each one is a loadout of a sidearm (slot 1) and a primary (slot 2).
-export type KitKey = 'assault' | 'recon';
+export type KitKey = 'assault' | 'recon' | 'engineer';
 
 export interface KitDefinition {
   name: string;
@@ -15,6 +15,7 @@ export interface KitDefinition {
 export const KITS: Record<KitKey, KitDefinition> = {
   assault: { name: 'ASSAULT', desc: 'Pistol + Assault Rifle', weapons: ['pistol', 'ar'] },
   recon: { name: 'RECON', desc: 'Pistol + Sniper Rifle', weapons: ['pistol', 'sniper'] },
+  engineer: { name: 'ENGINEER', desc: 'Pistol + MP5', weapons: ['pistol', 'mp5'] },
 };
 export const KIT_KEYS = Object.keys(KITS) as KitKey[];
 
@@ -153,6 +154,32 @@ export const WEAPONS: Record<WeaponKey, WeaponDefinition> = {
     },
     sound: sounds.sniperShot,
     reloadTime: 2.8,
+  },
+  mp5: {
+    name: 'MP5',
+    magSize: 30,
+    fireRate: 0.075,
+    damage: 22,
+    zoneDamage: { head: 66, torso: 22, arm: 11, leg: 11 },
+    recoilKick: 0.025,
+    recoilRecovery: 14,
+    hipSpread: 0.065,
+    adsFov: 48,
+    adsSpreadMul: 0.3,
+    adsRecoilMul: 0.55,
+    adsMoveMul: 0.8,
+    adsSpeed: 14,
+    recoilPattern: {
+      pitch: 0.012,
+      sway: 0.007,
+      growth: 0.05,
+      maxScale: 2,
+      maxPitch: 0.2,
+      spreadGrowth: 0.035,
+      maxSpreadScale: 1.7,
+    },
+    sound: sounds.arShot,
+    reloadTime: 1.8,
   },
 };
 

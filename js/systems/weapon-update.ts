@@ -36,6 +36,7 @@ const SPRINT_POSE: Record<WeaponKey, SprintPose> = {
   pistol: { posX: 0.06, dip: 0.12, posZ: 0.05, rotX: 0.55, rotY: 0.35, rotZ: -0.2 },
   ar: { posX: 0.08, dip: 0.2, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
   sniper: { posX: 0.08, dip: 0.22, posZ: 0.04, rotX: -0.45, rotY: 0.3, rotZ: 0.12 },
+  mp5: { posX: 0.08, dip: 0.19, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
 };
 
 // Aimed (ADS) gun position, used when the model has no userData.adsOffset.
@@ -45,6 +46,7 @@ const ADS_DEFAULT: Record<WeaponKey, AdsDefault> = {
   pistol: { y: -0.09, z: -0.25 },
   ar: { y: -0.14, z: -0.28 },
   sniper: { y: -0.16, z: -0.28 },
+  mp5: { y: -0.13, z: -0.28 },
 };
 
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)

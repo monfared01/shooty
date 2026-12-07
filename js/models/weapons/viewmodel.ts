@@ -3,6 +3,7 @@ import { scene, camera } from '../../core/scene';
 import { buildPistol } from './pistol';
 import { buildAR } from './ar';
 import { buildSniper } from './sniper';
+import { buildMP5 } from './mp5';
 import type { WeaponKey } from '../../weapons/definitions';
 
 export const gunGroup = new THREE.Group();
@@ -12,11 +13,13 @@ scene.add(camera);
 const pistolModel = buildPistol();
 const arModel = buildAR();
 const sniperModel = buildSniper();
+const mp5Model = buildMP5();
 
 const MODELS: Record<WeaponKey, THREE.Group> = {
   pistol: pistolModel,
   ar: arModel,
   sniper: sniperModel,
+  mp5: mp5Model,
 };
 
 // Hip-fire rest position of each viewmodel in camera space
@@ -24,6 +27,7 @@ export const REST_POS: Record<WeaponKey, THREE.Vector3> = {
   pistol: new THREE.Vector3(0.22, -0.2, -0.36),
   ar: new THREE.Vector3(0.25, -0.22, -0.3),
   sniper: new THREE.Vector3(0.25, -0.23, -0.3),
+  mp5: new THREE.Vector3(0.25, -0.22, -0.3),
 };
 
 // Each model is built in gun-group space: the group's own position/rotation
