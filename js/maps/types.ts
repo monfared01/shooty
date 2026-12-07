@@ -92,4 +92,3 @@ export interface MapDefinition {
   props: PropDef[];
   theme: MapTheme;
 }
-

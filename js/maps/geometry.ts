@@ -14,4 +14,3 @@ export function border(size = 48): Wall[] {
 export function lowWall(x: number, z: number, w: number, d: number, top = 2.4): Wall {
   return [x, z, w, d, 0, top];
 }
-

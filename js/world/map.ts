@@ -163,10 +163,7 @@ export function getMapDefinition(key: MapKey): MapDefinition {
 
 function inSlab(s: SlabDef, x: number, z: number): boolean {
   return (
-    x > s.x - s.width / 2 &&
-    x < s.x + s.width / 2 &&
-    z > s.z - s.depth / 2 &&
-    z < s.z + s.depth / 2
+    x > s.x - s.width / 2 && x < s.x + s.width / 2 && z > s.z - s.depth / 2 && z < s.z + s.depth / 2
   );
 }
 
@@ -179,10 +176,7 @@ function inPitRect(p: PitDef, x: number, z: number): boolean {
 }
 
 function rampHeight(r: RampDef, x: number, z: number): number {
-  const t =
-    r.axis === 'x'
-      ? (x - r.minX) / (r.maxX - r.minX)
-      : (z - r.minZ) / (r.maxZ - r.minZ);
+  const t = r.axis === 'x' ? (x - r.minX) / (r.maxX - r.minX) : (z - r.minZ) / (r.maxZ - r.minZ);
   return r.yMin + (r.yMax - r.yMin) * Math.max(0, Math.min(1, t));
 }
 
@@ -231,12 +225,7 @@ export function collidesWithProp(x: number, z: number, radius: number, y: number
   for (const b of propBoxes) {
     // Standing on top of the prop is allowed (and supported by getGroundHeight).
     if (y >= b.y1 - 0.3 || head <= b.y0) continue;
-    if (
-      x > b.minX - radius &&
-      x < b.maxX + radius &&
-      z > b.minZ - radius &&
-      z < b.maxZ + radius
-    )
+    if (x > b.minX - radius && x < b.maxX + radius && z > b.minZ - radius && z < b.maxZ + radius)
       return true;
   }
   for (const c of propCylinders) {
@@ -318,9 +307,19 @@ function subtractRect(rect: Rect, pit: PitDef): Rect[] {
   if (ix0 >= ix1 || iz0 >= iz1) return [rect];
   const out: Rect[] = [];
   if (pit.minX > rect.minX)
-    out.push({ minX: rect.minX, maxX: Math.min(pit.minX, rect.maxX), minZ: rect.minZ, maxZ: rect.maxZ });
+    out.push({
+      minX: rect.minX,
+      maxX: Math.min(pit.minX, rect.maxX),
+      minZ: rect.minZ,
+      maxZ: rect.maxZ,
+    });
   if (pit.maxX < rect.maxX)
-    out.push({ minX: Math.max(pit.maxX, rect.minX), maxX: rect.maxX, minZ: rect.minZ, maxZ: rect.maxZ });
+    out.push({
+      minX: Math.max(pit.maxX, rect.minX),
+      maxX: rect.maxX,
+      minZ: rect.minZ,
+      maxZ: rect.maxZ,
+    });
   if (pit.minZ > rect.minZ)
     out.push({ minX: ix0, maxX: ix1, minZ: rect.minZ, maxZ: Math.min(pit.minZ, rect.maxZ) });
   if (pit.maxZ < rect.maxZ)
@@ -396,9 +395,7 @@ function buildPlatforms(): void {
         const h = top - base;
         const mesh = new THREE.Mesh(
           worldUV(
-            alongX
-              ? new THREE.BoxGeometry(seg, h, cross)
-              : new THREE.BoxGeometry(cross, h, seg),
+            alongX ? new THREE.BoxGeometry(seg, h, cross) : new THREE.BoxGeometry(cross, h, seg),
             [3, 3, 1, 3, 1, 1],
           ),
           [wallMat, wallMat, steelMat, wallMat, hazardMat, hazardMat],
@@ -650,7 +647,8 @@ function buildDecor(): void {
         }
       }
     }
-    if (geos.length > 0) addMesh(decorGroup, mergeGeometries(geos), trimMat, { receiveShadow: true });
+    if (geos.length > 0)
+      addMesh(decorGroup, mergeGeometries(geos), trimMat, { receiveShadow: true });
   }
 
   if (style === 'factory') {

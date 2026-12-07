@@ -134,8 +134,18 @@ function makeBuilding(spec: BuildingSpec): BuildingParts {
           .filter((w) => !floorDoors.some((d) => w.start < d.end && w.end > d.start));
         for (const w of winOpenings) {
           parts.windows.push({
-            x: side === 'north' || side === 'south' ? (w.start + w.end) / 2 : side === 'west' ? x0 : x1,
-            z: side === 'north' || side === 'south' ? (side === 'north' ? z0 : z1) : (w.start + w.end) / 2,
+            x:
+              side === 'north' || side === 'south'
+                ? (w.start + w.end) / 2
+                : side === 'west'
+                  ? x0
+                  : x1,
+            z:
+              side === 'north' || side === 'south'
+                ? side === 'north'
+                  ? z0
+                  : z1
+                : (w.start + w.end) / 2,
             length: w.end - w.start,
             height: winTop - sillTop,
             y: (sillTop + winTop) / 2,
@@ -310,39 +320,38 @@ const DOWNTOWN_PROPS: PropDef[] = [
   { kind: 'barrier', x: 30, z: -30, y: -3, rot: -0.4, scale: 0.9 },
 ];
 
-
 export const DOWNTOWN: MapDefinition = {
-id: 'downtown',
-    name: 'DOWNTOWN',
-    desc: 'Two real two-storey buildings with staircases and basements',
-    style: 'city',
-    size: 80,
-    teamSpawns: [
-      [
-        { x: -35, z: 34, yaw: 0 },
-        { x: -27, z: 36, yaw: 0 },
-        { x: -37, z: 25, yaw: 0 },
-        { x: -30, z: 30, yaw: 0 },
-      ],
-      [
-        { x: 35, z: -35, yaw: Math.PI },
-        { x: 27, z: -37, yaw: Math.PI },
-        { x: 37, z: -26, yaw: Math.PI },
-        { x: 30, z: -37, yaw: Math.PI },
-      ],
+  id: 'downtown',
+  name: 'DOWNTOWN',
+  desc: 'Two real two-storey buildings with staircases and basements',
+  style: 'city',
+  size: 80,
+  teamSpawns: [
+    [
+      { x: -35, z: 34, yaw: 0 },
+      { x: -27, z: 36, yaw: 0 },
+      { x: -37, z: 25, yaw: 0 },
+      { x: -30, z: 30, yaw: 0 },
     ],
-    walls: DOWNTOWN_WALLS,
-    slabs: DOWNTOWN_SLABS,
-    ramps: DOWNTOWN_RAMPS,
-    pits: DOWNTOWN_PITS,
-    windows: DOWNTOWN_WINDOWS,
-    props: DOWNTOWN_PROPS,
-    theme: {
-      floor: 0x8c8f93,
-      wall: 0x6e7480,
-      accent: 0xffc24a,
-      fog: 0x7c818b,
-      skyHorizon: 0xb9a58f,
-      skyTop: 0x26364f,
-    },
+    [
+      { x: 35, z: -35, yaw: Math.PI },
+      { x: 27, z: -37, yaw: Math.PI },
+      { x: 37, z: -26, yaw: Math.PI },
+      { x: 30, z: -37, yaw: Math.PI },
+    ],
+  ],
+  walls: DOWNTOWN_WALLS,
+  slabs: DOWNTOWN_SLABS,
+  ramps: DOWNTOWN_RAMPS,
+  pits: DOWNTOWN_PITS,
+  windows: DOWNTOWN_WINDOWS,
+  props: DOWNTOWN_PROPS,
+  theme: {
+    floor: 0x8c8f93,
+    wall: 0x6e7480,
+    accent: 0xffc24a,
+    fog: 0x7c818b,
+    skyHorizon: 0xb9a58f,
+    skyTop: 0x26364f,
+  },
 };

@@ -32,8 +32,7 @@ class GameMinimapElement extends HTMLElement {
   }
 }
 
-if (!customElements.get('game-minimap'))
-  customElements.define('game-minimap', GameMinimapElement);
+if (!customElements.get('game-minimap')) customElements.define('game-minimap', GameMinimapElement);
 
 function getMinimap(): GameMinimapElement {
   const element = document.querySelector<GameMinimapElement>('game-minimap');
@@ -43,7 +42,13 @@ function getMinimap(): GameMinimapElement {
 
 const hex = (c: number): string => '#' + c.toString(16).padStart(6, '0');
 
-function dot(ctx: CanvasRenderingContext2D, x: number, z: number, color: string, alpha: number): void {
+function dot(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  z: number,
+  color: string,
+  alpha: number,
+): void {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
   ctx.strokeStyle = '#000';
