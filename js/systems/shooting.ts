@@ -20,13 +20,21 @@ import type { EnemyUserData } from './enemy-ai';
 import { alertEnemy, alertEnemiesNear } from './enemy-ai';
 import { getAvatarHitMeshes } from '../net/remote-players';
 import { mpReportShot, mpRegisterHit } from './mp-game';
+import { startReload } from './weapon-actions';
 
 const GUNSHOT_HEARING = 14; // enemies this close hear an unsuppressed shot
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-export function shoot(): void {
-  if (game.gameOver || game.weapon.reloading || game.weapon.switching || isUsingArmor()) return;
+export function shoot(sprintingOrSliding = false): void {
+  if (
+    game.gameOver ||
+    game.weapon.reloading ||
+    game.weapon.switching ||
+    game.weapon.boltCycleTimer > 0 ||
+    isUsingArmor()
+  )
+    return;
   if (game.weapon.shootCooldown > 0) return;
   if (game.weapon.ammo <= 0) {
     sounds.empty();
@@ -38,7 +46,13 @@ export function shoot(): void {
   const weapon = WEAPONS[game.currentWeaponKey];
   game.weapon.shootCooldown = weapon.fireRate;
   game.weapon.ammo--;
-  if (game.weapon.ammo <= 0) game.weapon.reloadOnRelease = true;
+  if (game.weapon.ammo <= 0) {
+    if (game.currentWeaponKey === 'sniper') startReload(false);
+    else game.weapon.reloadOnRelease = true;
+  } else if (game.currentWeaponKey === 'sniper') {
+    game.weapon.boltCycleTimer = 0.7;
+    weapon.boltSound();
+  }
   game.magAmmo[game.currentWeaponKey] = game.weapon.ammo;
   updateHUD();
 
@@ -60,9 +74,13 @@ export function shoot(): void {
   const view = getViewAngles(player.pitch, player.yaw);
   // add spread: weapon.hipSpread when hip firing, scaled down by adsSpreadMul while aimed.
   // spread widens during sustained fire (less so while aimed).
-  const adsT = getAds();
+  const adsT = sprintingOrSliding ? 0 : getAds();
   const spreadMul = lerp(1, weapon.adsSpreadMul, adsT);
-  const spread = weapon.hipSpread * spreadMul * getSpreadScale(game.currentWeaponKey, adsT);
+  const spread =
+    weapon.hipSpread *
+    spreadMul *
+    getSpreadScale(game.currentWeaponKey, adsT) *
+    (sprintingOrSliding ? 2 : 1);
   // offset in view space (before rotating) so the spread is centred on the crosshair
   const direction = new THREE.Vector3(
     (Math.random() - 0.5) * spread,

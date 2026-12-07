@@ -14,13 +14,15 @@ import { updateMultiplayer, isLocalDead } from './mp-game';
 function updateMp(dt: number): void {
   // network time never pauses: remote avatars and pose sending run even while ESC is held.
   // Only the local player's own input is frozen (mouse released, dead, or match over).
+  let localSprinting = false;
   if (input.pointerLocked && !isLocalDead()) {
     const { moving, sprinting } = updatePlayer(dt);
+    localSprinting = sprinting;
     updateWeapon(dt, moving, sprinting);
     updateArmor(dt);
   }
   updateImpacts(dt);
-  updateMultiplayer(dt);
+  updateMultiplayer(dt, localSprinting);
   updateHUD();
   updateMinimap();
 }

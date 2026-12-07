@@ -7,15 +7,26 @@ import { updateHUD } from '../ui/hud';
 import { gunGroup, getWeaponRestPosition, setActiveWeaponModel } from '../models/weapons/viewmodel';
 import { input } from './input';
 import { shoot } from './shooting';
-import { startReload, SWITCH_TIME } from './weapon-actions';
-import { sampleReloadPose, applyReloadPose, REST_POSE } from './animations';
+import { startReload, SWITCH_TIME, SWITCH_SWAP_TIME, SWITCH_SHOW_TIME } from './weapon-actions';
+import { sampleReloadPose, sampleBoltPose, applyReloadPose, REST_POSE } from './animations';
 import { getAds, lerp } from './ads';
 import { getArmorLower } from './armor';
+import { player } from '../entities/player';
+import { updateSlideLegs } from '../models/slide-legs';
+import { camera } from '../core/scene';
+import { mapColliders } from '../world/map';
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)
 let sprintT = 0;
+let crouchT = 0;
+let sprintFireTimer = 0;
+let wallTuck = 0;
+const SPRINT_FIRE_HOLD = 0.16;
+const wallRay = new THREE.Raycaster();
+const muzzlePosition = new THREE.Vector3();
+const muzzleDirection = new THREE.Vector3();
 
 const EYE_RIM_BACK = 0.005; // eyepiece bell rim sits this far behind the lens (sniper.ts)
 const EYE_LENS_R = 0.021; // keep in sync with the eye lens in models/weapons/snipe/awp.ts
@@ -26,12 +37,20 @@ function smooth(e0: number, e1: number, x: number): number {
 }
 
 export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): void {
+  const slidePose = updateSlideLegs(dt);
   // ---- weapon cooldowns ----
   if (game.weapon.shootCooldown > 0) game.weapon.shootCooldown -= dt;
+  if (game.weapon.boltCycleTimer > 0)
+    game.weapon.boltCycleTimer = Math.max(0, game.weapon.boltCycleTimer - dt);
 
   // ---- reload ----
   if (game.weapon.reloading) {
     game.weapon.reloadTimer -= dt;
+    const reloadProgress = 1 - game.weapon.reloadTimer / WEAPONS[game.currentWeaponKey].reloadTime;
+    if (game.weapon.reloadBolt && !game.weapon.boltSoundPlayed && reloadProgress >= 0.7) {
+      game.weapon.boltSoundPlayed = true;
+      WEAPONS[game.currentWeaponKey].boltSound();
+    }
     if (game.weapon.reloadTimer <= 0) {
       game.weapon.reloading = false;
       game.weapon.ammo = WEAPONS[game.currentWeaponKey].magSize;
@@ -44,7 +63,7 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   // ---- switch: the model is swapped at the midpoint, hidden by the dip ----
   if (game.weapon.switching) {
     game.weapon.switchTimer -= dt;
-    if (!game.weapon.switchSwapped && game.weapon.switchTimer <= SWITCH_TIME / 2) {
+    if (!game.weapon.switchSwapped && game.weapon.switchTimer <= SWITCH_TIME - SWITCH_SWAP_TIME) {
       game.weapon.switchSwapped = true;
       setActiveWeaponModel(game.currentWeaponKey);
     }
@@ -61,9 +80,32 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   const key = gunGroup.userData.key as WeaponKey;
   const model = gunGroup.userData.activeModel as THREE.Object3D | undefined;
 
-  const pose = game.weapon.reloading
-    ? sampleReloadPose(1 - game.weapon.reloadTimer / WEAPONS[key].reloadTime)
-    : REST_POSE;
+  const switchElapsed = game.weapon.switching ? SWITCH_TIME - game.weapon.switchTimer : 0;
+  if (
+    game.weapon.switching &&
+    game.weapon.switchSwapped &&
+    switchElapsed >= SWITCH_SHOW_TIME &&
+    !game.weapon.boltSoundPlayed
+  ) {
+    game.weapon.boltSoundPlayed = true;
+    WEAPONS[game.currentWeaponKey].boltSound();
+  }
+
+  const pose =
+    game.weapon.boltCycleTimer > 0
+      ? sampleBoltPose(1 - game.weapon.boltCycleTimer / 0.7, key === 'sniper' ? 'right' : 'left')
+      : game.weapon.reloading
+        ? sampleReloadPose(
+            1 - game.weapon.reloadTimer / WEAPONS[key].reloadTime,
+            key === 'sniper' ? 'right' : 'left',
+            game.weapon.reloadBolt,
+          )
+        : game.weapon.switching && game.weapon.switchSwapped && switchElapsed >= SWITCH_SHOW_TIME
+          ? sampleBoltPose(
+              Math.min(1, (switchElapsed - SWITCH_SHOW_TIME) / (SWITCH_TIME - SWITCH_SHOW_TIME)),
+              key === 'sniper' ? 'right' : 'left',
+            )
+          : REST_POSE;
 
   const swing = game.weapon.switching
     ? Math.sin(Math.min(1, Math.max(0, 1 - game.weapon.switchTimer / SWITCH_TIME)) * Math.PI)
@@ -121,8 +163,22 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
 
   // sprint: weapon drops to the right (CoD-style); per-weapon pose parameters.
   // rotX > 0 tips the muzzle up, < 0 points it down.
-  sprintT += ((moving && sprinting ? 1 : 0) - sprintT) * Math.min(1, dt * 8);
+  if (input.mouseDown && sprinting) sprintFireTimer = SPRINT_FIRE_HOLD;
+  else sprintFireTimer = Math.max(0, sprintFireTimer - dt);
+  const firingFromSprint = sprintFireTimer > 0;
+  const sprintTarget = moving && sprinting && !firingFromSprint ? 1 : 0;
+  const sprintRate = firingFromSprint ? 28 : 8;
+  sprintT += (sprintTarget - sprintT) * (1 - Math.exp(-dt * sprintRate));
   const sp = sprintT * sprintT * (3 - 2 * sprintT);
+  const crouchTarget = player.sliding
+    ? 0.9
+    : player.stance === 'prone'
+      ? 1
+      : player.stance === 'crouching'
+        ? 0.5
+        : 0;
+  crouchT += (crouchTarget - crouchT) * Math.min(1, dt * (player.sliding ? 18 : 10));
+  const crouchPose = crouchT * crouchT * (3 - 2 * crouchT);
   const sprintPose = WEAPONS[key].presentation.sprintPose;
 
   // hipness: 1 at hip, 0 when fully aimed. Sprint / reload / switch tilts and the
@@ -135,11 +191,28 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   gunGroup.position.x =
     lerp(baseGunX, 0, poseT) + Math.sin(bobT) * bobAmt + sp * sprintPose.posX * hip;
   gunGroup.position.y =
-    lerp(baseGunY, adsY, poseT) + Math.abs(Math.cos(bobT)) * bobAmt - dip + kick * 0.3;
-  gunGroup.position.z = lerp(baseGunZ, adsZ, poseT) + kick * 1.5 + sp * sprintPose.posZ * hip;
-  gunGroup.rotation.x = -kick * 2 + rot;
+    lerp(baseGunY, adsY, poseT) +
+    Math.abs(Math.cos(bobT)) * bobAmt -
+    dip +
+    kick * 0.3 -
+    crouchPose * 0.11 * hip;
+  if (game.weapon.switching) {
+    const switchDip =
+      switchElapsed < SWITCH_SWAP_TIME
+        ? smooth(0, SWITCH_SWAP_TIME, switchElapsed)
+        : switchElapsed < SWITCH_SHOW_TIME
+          ? 1 - smooth(SWITCH_SWAP_TIME, SWITCH_SHOW_TIME, switchElapsed)
+          : 0;
+    gunGroup.position.y -= switchDip * 2;
+  }
+  gunGroup.position.z =
+    lerp(baseGunZ, adsZ, poseT) + kick * 1.5 + sp * sprintPose.posZ * hip - crouchPose * 0.06 * hip;
+  gunGroup.rotation.x = -kick * 2 + rot + crouchPose * 0.07 * hip;
   gunGroup.rotation.y = (0.05 + sp * sprintPose.rotY) * hip;
-  gunGroup.rotation.z = (pose.tilt * 0.18 + sp * sprintPose.rotZ) * hip;
+  gunGroup.rotation.z = (pose.tilt * 0.18 + sp * sprintPose.rotZ + crouchPose * 0.035) * hip;
+  gunGroup.position.x += slidePose * 0.16 * hip;
+  gunGroup.position.y -= slidePose * 0.25 * hip;
+  gunGroup.rotation.z += slidePose * 0.16 * hip;
 
   // armor use: the gun drops out of view (0..1 blend from armor.js)
   const armorLow = getArmorLower();
@@ -147,11 +220,37 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   gunGroup.position.x += armorLow * 0.15;
   gunGroup.rotation.x -= armorLow * 0.6;
 
+  // The viewmodel is attached to the camera, so player collision does not stop
+  // its barrel. Lower and pull it back when the muzzle reaches solid scenery.
+  const muzzle = gunGroup.userData.muzzle as THREE.Object3D | undefined;
+  let tuckTarget = 0;
+  let wallRetreat = 0;
+  if (muzzle) {
+    muzzle.getWorldPosition(muzzlePosition);
+    muzzleDirection.subVectors(muzzlePosition, camera.position);
+    const muzzleDistance = muzzleDirection.length();
+    if (muzzleDistance > 0) {
+      wallRay.set(camera.position, muzzleDirection.multiplyScalar(1 / muzzleDistance));
+      wallRay.far = muzzleDistance + 0.08;
+      const hit = wallRay.intersectObjects(mapColliders, false)[0];
+      if (hit) {
+        wallRetreat = Math.max(0, muzzleDistance + 0.08 - hit.distance);
+        tuckTarget = smooth(0, 0.85, wallRetreat);
+      }
+    }
+  }
+  wallTuck += (tuckTarget - wallTuck) * (1 - Math.exp(-dt * (tuckTarget > wallTuck ? 20 : 12)));
+  gunGroup.position.z += Math.min(wallRetreat, 0.85);
+  gunGroup.position.y -= wallTuck * 1.6;
+  gunGroup.rotation.x -= wallTuck * 0.25;
+  // Past the available pullback, the barrel would still cross the surface.
+  gunGroup.visible = wallRetreat < 0.85;
+
   // reload: mags, left hand and slide/bolt (animations.js); rest pose when not reloading
   if (model) applyReloadPose(model, pose, game.weapon.reloading);
 
   // ---- shoot ----
-  if (input.mouseDown) shoot();
+  if (input.mouseDown) shoot(sprinting || player.sliding);
 
   // ---- auto reload after emptying the mag, once the mouse is released ----
   if (
@@ -161,7 +260,7 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
     !game.weapon.switching
   ) {
     game.weapon.reloadOnRelease = false;
-    if (game.weapon.ammo <= 0) startReload();
+    if (game.weapon.ammo <= 0) startReload(game.weapon.reloadBolt);
   }
 
   // muzzle flash decay

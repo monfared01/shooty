@@ -5,7 +5,9 @@ import type { WeaponKey } from '../weapons/definitions';
 import { updateHUD } from '../ui/hud';
 import { isUsingArmor, cancelArmorUse } from './armor';
 
-export const SWITCH_TIME = 0.4;
+export const SWITCH_TIME = 1.1;
+export const SWITCH_SWAP_TIME = 0.4;
+export const SWITCH_SHOW_TIME = 0.8;
 
 export function switchWeapon(key?: WeaponKey): void {
   if (game.gameOver) return;
@@ -35,6 +37,7 @@ export function switchWeapon(key?: WeaponKey): void {
     game.weapon.reloading = false;
     game.weapon.reloadTimer = 0;
     game.weapon.reloadOnRelease = false;
+    game.weapon.reloadBolt = true;
     // save the current mag and restore the target weapon's mag
     game.magAmmo[game.currentWeaponKey] = game.weapon.ammo;
     game.currentWeaponKey = target;
@@ -46,10 +49,12 @@ export function switchWeapon(key?: WeaponKey): void {
   game.weapon.switching = true;
   game.weapon.switchTimer = SWITCH_TIME;
   game.weapon.switchSwapped = false;
+  game.weapon.boltSoundPlayed = false;
   updateHUD();
 }
 
-export function startReload(): void {
+export function startReload(cycleBolt = true): void {
+  game.weapon.reloadBolt = cycleBolt;
   // no reload while applying armor: the request is kept pending (reloadOnRelease)
   // so the auto-reload path retries it once the action ends
   if (isUsingArmor()) {
@@ -57,6 +62,8 @@ export function startReload(): void {
     return;
   }
   game.weapon.reloading = true;
+  game.weapon.reloadOnRelease = false;
   game.weapon.reloadTimer = WEAPONS[game.currentWeaponKey].reloadTime;
+  game.weapon.boltSoundPlayed = false;
   sounds.reloadStart();
 }

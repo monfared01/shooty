@@ -187,10 +187,13 @@ export function showMenu(): void {
 
 // Crosshair fades out as the player aims down sights (the weapon's sights are used instead).
 // The hit marker is a separate element, so hit feedback still shows while aimed.
-export function updateCrosshair(adsT: number, recoilKick = 0): void {
+export function updateCrosshair(adsT: number, recoilKick = 0, movingFast = false): void {
   crosshairEl.style.opacity = (1 - adsT).toFixed(3);
   // the centre gap opens up with the weapon's current recoil
-  crosshairEl.style.setProperty('--gap', (5 + recoilKick * 120).toFixed(1) + 'px');
+  crosshairEl.style.setProperty(
+    '--gap',
+    (5 + recoilKick * 120 + (movingFast ? 8 : 0)).toFixed(1) + 'px',
+  );
 }
 
 export function showHitMarker(kill: boolean, headshot = false): void {

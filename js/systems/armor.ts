@@ -18,7 +18,6 @@ const MAX_ARMOR = 5;
 const PICKUP_RADIUS = 1.5; // horizontal pickup distance
 const PICKUP_FLOOR_TOL = 1.5; // max vertical difference between player's feet and pickup floor
 const PICKUP_HOVER = 0.5; // height above the floor
-const EYE_HEIGHT = 1.6; // player.pos.y minus this = feet height
 
 // Armor use: a timed action. Armor is consumed and HP restored only on completion.
 export const ARMOR_USE_TIME = 3.5;
@@ -153,7 +152,7 @@ export function updateArmor(dt: number): void {
 
   if (pickups.length === 0) return;
 
-  const feetY = player.pos.y - EYE_HEIGHT;
+  const feetY = player.pos.y - player.stanceHeight;
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i]!;
     p.phase += dt * 2.5;

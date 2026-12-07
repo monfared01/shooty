@@ -15,10 +15,19 @@ export interface ScopeSway {
 }
 
 const overlayEl = document.getElementById('scopeOverlay') as HTMLElement;
+const breathHintEl = document.getElementById('scopeBreathHint') as HTMLElement;
 
 const SCOPE_FADE_START = 0.4; // fade the mask in while the camera zooms into the scope
 const GUN_HIDE_AT = 0.78;
-const SWAY_AMP = 0.0015; // rad, peak breathing sway while scoped
+const SWAY_AMP = 0.0034; // rad, peak breathing sway while scoped
+const BREATH_DURATION = 5.5;
+const BREATH_COOLDOWN = 5;
+const BREATH_RECOVERY_RATE = BREATH_DURATION / BREATH_COOLDOWN;
+const BREATH_STEADY_MUL = 0;
+const BREATH_STEADY_EASE = 7;
+const EXHAUSTION_SWAY_DURATION = 1.5;
+const EXHAUSTION_SWAY_RAMP = 0.22;
+const EXHAUSTION_SWAY_BOOST = 1.2;
 
 interface MaterialState {
   opacity: number;
@@ -30,6 +39,12 @@ const originalMaterialState = new WeakMap<THREE.Material, MaterialState>();
 
 let adsNow = 0; // last ADS blend seen by updateScope
 let shownOpacity = '0'; // cached overlay opacity string (avoids style writes every frame)
+let breathRemaining = BREATH_DURATION;
+let breathCooldown = 0;
+let holdingBreath = false;
+let breathSteadyBlend = 0;
+let mustReleaseShift = false;
+let exhaustionSwayRemaining = 0;
 
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -82,7 +97,7 @@ function forceScopeOff(): void {
 }
 
 // Per-frame: called from playerUpdate after updateCrosshair(adsT).
-export function updateScope(adsT: number): void {
+export function updateScope(adsT: number, dt: number): void {
   adsNow = adsT;
   // reloading / switching / armor use drop the scope straight away, even while the blend is still easing out
   const active =
@@ -98,6 +113,47 @@ export function updateScope(adsT: number): void {
   setOverlay(overlayOpacity);
   setViewmodelOpacity(viewmodelOpacity);
 
+  const canAimSteady = active && adsT >= GUN_HIDE_AT;
+  const shiftHeld = input.keys['shift'] === true;
+  breathCooldown = Math.max(0, breathCooldown - dt);
+  exhaustionSwayRemaining = Math.max(0, exhaustionSwayRemaining - dt);
+
+  if (holdingBreath && (!canAimSteady || !shiftHeld)) {
+    holdingBreath = false;
+  } else if (holdingBreath) {
+    breathRemaining = Math.max(0, breathRemaining - dt);
+    if (breathRemaining === 0) {
+      holdingBreath = false;
+      breathCooldown = BREATH_COOLDOWN;
+      mustReleaseShift = true;
+      exhaustionSwayRemaining = EXHAUSTION_SWAY_DURATION;
+      breathSteadyBlend = 0;
+    }
+  }
+
+  if (!holdingBreath) {
+    breathRemaining = Math.min(BREATH_DURATION, breathRemaining + dt * BREATH_RECOVERY_RATE);
+  }
+  if (!shiftHeld) mustReleaseShift = false;
+  if (
+    !holdingBreath &&
+    canAimSteady &&
+    shiftHeld &&
+    !mustReleaseShift &&
+    breathCooldown === 0 &&
+    breathRemaining > 0
+  ) {
+    holdingBreath = true;
+    breathRemaining = BREATH_DURATION;
+  }
+
+  const steadyTarget = holdingBreath ? 1 : 0;
+  breathSteadyBlend +=
+    (steadyTarget - breathSteadyBlend) * (1 - Math.exp(-BREATH_STEADY_EASE * dt));
+  if (Math.abs(steadyTarget - breathSteadyBlend) < 0.005) breathSteadyBlend = steadyTarget;
+
+  breathHintEl.hidden = !canAimSteady || holdingBreath || breathCooldown > 0;
+
   gunGroup.visible = true;
 }
 
@@ -106,7 +162,20 @@ export function updateScope(adsT: number): void {
 export function getScopeSway(): ScopeSway {
   if (!isScopedWeapon() || adsNow <= 0) return { pitch: 0, yaw: 0 };
   const t = performance.now() / 1000;
-  const k = SWAY_AMP * adsNow;
+  const steadyMul = 1 - breathSteadyBlend * (1 - BREATH_STEADY_MUL);
+  const exhaustionElapsed = EXHAUSTION_SWAY_DURATION - exhaustionSwayRemaining;
+  const exhaustionBlend =
+    exhaustionSwayRemaining > 0
+      ? exhaustionElapsed < EXHAUSTION_SWAY_RAMP
+        ? smoothstep(0, EXHAUSTION_SWAY_RAMP, exhaustionElapsed)
+        : smoothstep(
+            0,
+            EXHAUSTION_SWAY_DURATION - EXHAUSTION_SWAY_RAMP,
+            EXHAUSTION_SWAY_DURATION - exhaustionElapsed,
+          )
+      : 0;
+  const exhaustionMul = steadyMul * (1 + EXHAUSTION_SWAY_BOOST * exhaustionBlend);
+  const k = SWAY_AMP * adsNow * exhaustionMul;
   return {
     pitch: k * Math.sin(t * 0.9),
     yaw: k * Math.sin(t * 0.6 + 1.7),
@@ -118,6 +187,8 @@ export function getScopeSway(): ScopeSway {
 document.addEventListener('pointerlockchange', (): void => {
   if (!document.pointerLockElement) {
     adsNow = 0;
+    holdingBreath = false;
+    breathHintEl.hidden = true;
     forceScopeOff();
   }
 });

@@ -49,6 +49,9 @@ export function parsePose(v: unknown): PoseState | null {
     pitch,
     moving: v.moving === true,
     sprinting: v.sprinting === true,
+    crouched: v.crouched === true,
+    prone: v.prone === true,
+    sliding: v.sliding === true,
     weapon,
   };
 }

@@ -37,7 +37,7 @@ export function startDeathCam(): void {
   dirX = -Math.sin(yaw0);
   dirZ = -Math.cos(yaw0);
   roll = Math.random() < 0.5 ? -1 : 1;
-  updateScope(0);
+  updateScope(0, 0);
   gunGroup.visible = false;
 }
 

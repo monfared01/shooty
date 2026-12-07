@@ -19,14 +19,15 @@ const TAP_OFF = new THREE.Vector3(0, -0.012, 0.01);
 //   0.46-0.54  hand fetches a new mag from the pouch
 //   0.54-0.70  hand carries the new mag up to the well
 //   0.70-0.80  new mag is pushed up into the well, seat bump, then the rest mag is shown
-//   0.80-0.95  hand taps the mag, the slide/bolt racks, gun returns to rest
-const T_GRAB = 0.22;
-const T_RELEASE = 0.36;
-const T_GONE = 0.5;
-const T_SEAT = 0.8;
+//   0.80-0.86  hand seats the magazine
+//   0.86-0.94  hand racks the charging handle / bolt
+const T_GRAB = 0.16;
+const T_RELEASE = 0.27;
+const T_GONE = 0.38;
+const T_SEAT = 0.6;
 
 export type MagState = 'seat' | 'held' | 'drop' | 'gone';
-export type HandPoint = 'rest' | 'grip' | 'pull' | 'pouch' | 'tap';
+export type HandPoint = 'rest' | 'grip' | 'pull' | 'pouch' | 'tap' | 'bolt';
 type Track = ReadonlyArray<readonly [number, number]>;
 type NameTrack = ReadonlyArray<readonly [number, HandPoint]>;
 
@@ -34,6 +35,7 @@ export interface ReloadPose {
   tilt: number;
   slide: number;
   hand: { a: HandPoint; b: HandPoint; u: number };
+  boltHand: 'left' | 'right';
   insert: number;
   bump: number;
   mag: MagState; // old mag: 'seat' | 'held' | 'drop' | 'gone'
@@ -45,13 +47,17 @@ export interface ReloadPose {
 interface WeaponUserData {
   magBasePos: THREE.Vector3;
   leftHandBasePos: THREE.Vector3;
+  rightHandBasePos?: THREE.Vector3;
   slideBasePos: THREE.Vector3;
   leftHand?: THREE.Object3D;
+  rightHand?: THREE.Object3D;
   mag?: THREE.Object3D;
   newMag?: THREE.Object3D;
   slide?: THREE.Object3D;
   slideTravel?: number;
+  boltPoint?: THREE.Vector3;
   reloadHandOffset?: THREE.Vector3;
+  boltHand?: 'left' | 'right';
 }
 
 function ease(a: number, b: number, u: number): number {
@@ -91,33 +97,33 @@ const TRACKS: { tilt: Track; slide: Track; insert: Track; bump: Track } = {
   tilt: [
     [0, 0],
     [0.12, 1],
-    [0.8, 1],
-    [0.95, 0],
+    [0.56, 1],
+    [0.66, 0],
     [1, 0],
   ],
   // slide / charging handle racks back and returns
   slide: [
     [0, 0],
-    [0.8, 0],
-    [0.83, 1],
-    [0.88, 1],
+    [0.64, 0],
+    [0.76, 1],
+    [0.9, 1],
     [0.95, 0],
     [1, 0],
   ],
   // new mag dips while carried, then rises into the well
   insert: [
     [0, 0],
-    [0.54, -0.12],
-    [0.7, -0.12],
-    [0.78, 0],
+    [0.4, -0.12],
+    [0.52, -0.12],
+    [0.58, 0],
     [1, 0],
   ],
   // small seat bump, back to zero exactly at the swap so there is no pop
   bump: [
     [0, 0],
-    [0.78, 0],
-    [0.79, -0.012],
-    [0.8, 0],
+    [0.58, 0],
+    [0.59, -0.012],
+    [0.6, 0],
     [1, 0],
   ],
 };
@@ -125,21 +131,33 @@ const TRACKS: { tilt: Track; slide: Track; insert: Track; bump: Track } = {
 // Hand path. Names resolve to points in applyReloadPose.
 const HAND: NameTrack = [
   [0, 'rest'],
-  [0.14, 'grip'],
-  [0.22, 'grip'],
-  [0.3, 'pull'],
-  [0.36, 'pull'],
-  [0.46, 'pouch'],
-  [0.54, 'pouch'],
-  [0.7, 'grip'],
-  [0.8, 'grip'],
-  [0.85, 'tap'],
-  [0.9, 'grip'],
-  [0.97, 'rest'],
+  [0.1, 'grip'],
+  [0.16, 'grip'],
+  [0.23, 'pull'],
+  [0.27, 'pull'],
+  [0.35, 'pouch'],
+  [0.4, 'pouch'],
+  [0.52, 'grip'],
+  [0.6, 'grip'],
+  [0.65, 'grip'],
+  [0.72, 'bolt'],
+  [0.9, 'bolt'],
+  [0.98, 'rest'],
+  [0.99, 'rest'],
   [1, 'rest'],
 ];
 
-export function sampleReloadPose(t: number): ReloadPose {
+const HAND_NO_BOLT: NameTrack = [
+  ...HAND.filter(([time]) => time <= 0.65),
+  [0.98, 'rest'],
+  [1, 'rest'],
+];
+
+export function sampleReloadPose(
+  t: number,
+  boltHand: 'left' | 'right' = 'left',
+  cycleBolt = true,
+): ReloadPose {
   const u = Math.min(1, Math.max(0, t));
   let mag: MagState = 'seat';
   let dropT = 0;
@@ -153,8 +171,9 @@ export function sampleReloadPose(t: number): ReloadPose {
   }
   return {
     tilt: sampleTrack(TRACKS.tilt, u),
-    slide: sampleTrack(TRACKS.slide, u),
-    hand: sampleNames(HAND, u),
+    slide: cycleBolt ? sampleTrack(TRACKS.slide, u) : 0,
+    hand: sampleNames(cycleBolt ? HAND : HAND_NO_BOLT, u),
+    boltHand,
     insert: sampleTrack(TRACKS.insert, u),
     bump: sampleTrack(TRACKS.bump, u),
     mag,
@@ -166,6 +185,34 @@ export function sampleReloadPose(t: number): ReloadPose {
 // Rest pose: everything back in place. Applied every frame while not reloading,
 // so an interrupted reload resets cleanly.
 export const REST_POSE: ReloadPose = sampleReloadPose(0);
+
+export function sampleBoltPose(t: number, boltHand: 'left' | 'right' = 'left'): ReloadPose {
+  const u = Math.min(1, Math.max(0, t));
+  return {
+    ...REST_POSE,
+    hand: sampleNames(
+      [
+        [0, 'rest'],
+        [0.2, 'bolt'],
+        [0.68, 'bolt'],
+        [1, 'rest'],
+      ],
+      u,
+    ),
+    boltHand,
+    slide: sampleTrack(
+      [
+        [0, 0],
+        [0.24, 0],
+        [0.46, 1],
+        [0.62, 1],
+        [0.86, 0],
+        [1, 0],
+      ],
+      u,
+    ),
+  };
+}
 
 const _grip = new THREE.Vector3();
 const _pull = new THREE.Vector3();
@@ -194,19 +241,30 @@ export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose, reloadi
 
   // hand target points, all relative to the rest mag seat
   const grip = _grip.copy(mb).add(MAG_GRIP);
+  const handRest =
+    pose.boltHand === 'right' && (pose.hand.a === 'bolt' || pose.hand.b === 'bolt')
+      ? (ud.rightHandBasePos ?? hb)
+      : hb;
   const pts: Record<HandPoint, THREE.Vector3> = {
-    rest: hb,
+    rest: handRest,
     grip,
     pull: _pull.copy(grip).add(PULL_OFF),
     pouch: _pouch.copy(mb).add(POUCH_OFF),
     tap: _tap.copy(grip).add(TAP_OFF),
+    bolt: ud.boltPoint ?? hb,
   };
   const hand = _hand.copy(pts[pose.hand.a]).lerp(pts[pose.hand.b], pose.hand.u);
   // Bring the animated hand and the magazine it carries out from behind the
   // pistol, toward the camera, so the reload reads clearly in first person.
   if (reloading && (pose.hand.a !== 'rest' || pose.hand.b !== 'rest') && ud.reloadHandOffset)
     hand.add(ud.reloadHandOffset);
-  if (ud.leftHand) ud.leftHand.position.copy(hand);
+  const touchingBolt = pose.hand.a === 'bolt' || pose.hand.b === 'bolt';
+  const reloadHand = pose.boltHand === 'right' && touchingBolt ? ud.rightHand : ud.leftHand;
+  if (reloadHand) reloadHand.position.copy(hand);
+  if (pose.boltHand === 'right' && !touchingBolt && ud.rightHandBasePos && ud.rightHand)
+    ud.rightHand.position.copy(ud.rightHandBasePos);
+  if (pose.boltHand === 'right' && touchingBolt && ud.leftHand && ud.leftHandBasePos)
+    ud.leftHand.position.copy(ud.leftHandBasePos);
 
   // old mag
   const mag = ud.mag;
@@ -242,5 +300,6 @@ export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose, reloadi
   if (sl) {
     sl.position.copy(ud.slideBasePos);
     sl.position.z += pose.slide * (ud.slideTravel ?? 0.04);
+    sl.rotation.y = pose.slide * (ud.boltHand === 'right' ? -0.75 : 0);
   }
 }

@@ -8,6 +8,7 @@ import { sounds } from '../audio/sounds';
 import { updateHUD, dmgFlashEl, showDamageDirection } from '../ui/hud';
 import { collidesWithWall, getGroundHeight } from '../world/collision';
 import { getMapHalf, mapColliders } from '../world/map';
+import { blocksCharacterMove, type CharacterBody } from '../world/character-collision';
 import { endGame } from './game-flow';
 import { killEnemy } from './corpses';
 import { solveArm, lookQuat } from './enemy-rig';
@@ -423,8 +424,28 @@ function moveEnemy(e: THREE.Group, dx: number, dz: number, careful: boolean): bo
   const nx = e.position.x + dx;
   const nz = e.position.z + dz;
   const mapLimit = getMapHalf() - 1.5;
+  const proneOffset = player.stance === 'prone' ? 0.7 : 0;
+  const bodies: CharacterBody[] = [
+    {
+      x: player.pos.x - Math.sin(player.yaw) * proneOffset,
+      y: player.pos.y - player.stanceHeight,
+      z: player.pos.z - Math.cos(player.yaw) * proneOffset,
+      radius: player.radius + (player.stance === 'prone' ? 0.35 : 0),
+      height: Math.max(0.7, player.stanceHeight + 0.2),
+    },
+    ...enemies
+      .filter((other) => other !== e && other.userData.dead !== true)
+      .map((other) => ({
+        x: other.position.x,
+        y: other.position.y,
+        z: other.position.z,
+        radius: 0.5,
+        height: 1.8,
+      })),
+  ];
   const ok = (x: number, z: number): boolean =>
     !collidesWithWall(x, z, 0.5, e.position.y) &&
+    !blocksCharacterMove(e.position.x, e.position.z, x, z, e.position.y, 0.5, 1.8, bodies) &&
     (!careful ||
       (Math.abs(x) < mapLimit &&
         Math.abs(z) < mapLimit &&

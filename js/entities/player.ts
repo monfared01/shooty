@@ -15,6 +15,11 @@ export interface PlayerState {
   maxHp: number;
   radius: number;
   stepTimer: number;
+  stance: 'standing' | 'crouching' | 'prone';
+  stanceHeight: number;
+  sliding: boolean;
+  slideTimer: number;
+  slideDirection: THREE.Vector3;
 }
 
 export const player: PlayerState = {
@@ -32,4 +37,9 @@ export const player: PlayerState = {
   maxHp: 100,
   radius: 0.4,
   stepTimer: 0,
+  stance: 'standing',
+  stanceHeight: 1.6,
+  sliding: false,
+  slideTimer: 0,
+  slideDirection: new THREE.Vector3(0, 0, -1),
 };

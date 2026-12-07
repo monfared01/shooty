@@ -11,6 +11,10 @@ export interface SoundBank {
   reloadStart: () => void;
   reloadEnd: () => void;
   switchWeapon: () => void;
+  pistolBolt: () => void;
+  arBolt: () => void;
+  sniperBolt: () => void;
+  mp5Bolt: () => void;
   step: () => void;
   enemyStep: () => void;
   jump: () => void;
@@ -85,6 +89,23 @@ export const sounds: SoundBank = {
   switchWeapon: () => {
     playNoise(0.05, 0.12, 2500);
     playTone(350, 0.08, 'square', 0.1);
+  },
+  pistolBolt: () => {
+    playNoise(0.055, 0.18, 3200);
+    playTone(950, 0.045, 'square', 0.1);
+  },
+  arBolt: () => {
+    playNoise(0.09, 0.2, 1800);
+    playTone(520, 0.07, 'sawtooth', 0.12);
+  },
+  sniperBolt: () => {
+    playNoise(0.13, 0.26, 1300);
+    playTone(360, 0.1, 'square', 0.15);
+    playTone(720, 0.055, 'triangle', 0.08);
+  },
+  mp5Bolt: () => {
+    playNoise(0.07, 0.18, 2400);
+    playTone(680, 0.05, 'square', 0.11);
   },
   step: () => {
     playNoise(0.04, 0.06, 400);

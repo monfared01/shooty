@@ -228,6 +228,7 @@ export function buildAR(): THREE.Group {
   g.userData.slide = charging;
   g.userData.slideBasePos = charging.position.clone();
   g.userData.slideTravel = 0.05;
+  g.userData.boltPoint = new THREE.Vector3(-0.06, 0.06, -0.12);
   g.userData.leftHand = leftHand;
   g.userData.leftHandBasePos = leftHand.position.clone();
   // Gun-group translation (rotation 0) that puts the eyepiece centre on the

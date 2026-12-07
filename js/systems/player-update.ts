@@ -2,24 +2,32 @@ import * as THREE from 'three';
 import { camera } from '../core/scene';
 import { player } from '../entities/player';
 import { input } from './input';
-import { collidesWithWall, getGroundHeight } from '../world/collision';
+import { blocksWorldMove, getGroundHeight } from '../world/collision';
 import { getMapHalf } from '../world/map';
 import { sounds } from '../audio/sounds';
-import { updateRecoil, getRecoilKick, getViewAngles, timeSinceLastShot } from './recoil';
+import { updateRecoil, getRecoilKick, getViewAngles } from './recoil';
 import { game } from '../state';
-import { WEAPONS } from '../weapons/definitions';
+import { getWeaponSprintMultiplier, WEAPONS } from '../weapons/definitions';
 import { updateAds, lerp, HIP_FOV } from './ads';
 import { isUsingArmor } from './armor';
 import { updateCrosshair } from '../ui/hud';
 import { updateScope } from '../ui/scope';
-
-// sprinting is suspended while firing and for this long after the last shot
-const SPRINT_SHOT_BLOCK = 0.3;
+import { enemies } from '../entities/enemies';
+import { getAvatarColliders } from '../net/remote-players';
+import { blocksCharacterMove, type CharacterBody } from '../world/character-collision';
 
 export interface PlayerUpdateResult {
   moving: boolean;
   sprinting: boolean;
+  crouched: boolean;
+  prone: boolean;
+  sliding: boolean;
 }
+
+const EYE_HEIGHT = 1.6;
+const CROUCH_HEIGHT = 1.05;
+const PRONE_HEIGHT = 0.52;
+const SLIDE_DURATION = 0.72;
 
 export function updatePlayer(dt: number): PlayerUpdateResult {
   updateRecoil(dt);
@@ -34,29 +42,130 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   if (input.keys['d']) move.add(right);
   if (input.keys['a']) move.sub(right);
 
+  const movingForward = move.dot(forward) > 0.1;
+
   const weapon = WEAPONS[game.currentWeaponKey];
-  const firing = input.mouseDown || timeSinceLastShot() < SPRINT_SHOT_BLOCK;
-  // sprinting cancels aiming (a fresh right-click while sprinting starts aim, which stops the sprint)
-  const sprintWanted =
-    input.keys['shift'] === true && move.lengthSq() > 0 && !firing && !isUsingArmor();
-  if (sprintWanted) input.adsHeld = false;
-  const sprinting = sprintWanted && !input.adsHeld;
-  const speed =
-    (sprinting ? player.sprintSpeed : player.walkSpeed) * lerp(1, weapon.adsMoveMul, adsT);
+  // ADS takes priority over sprint until the aim button is released and the
+  // sights have lowered. Firing itself does not interrupt sprint movement.
+  const canSprint =
+    input.keys['shift'] === true &&
+    movingForward &&
+    !isUsingArmor() &&
+    !input.adsHeld &&
+    adsT < 0.1;
+
+  if (input.pronePressed) {
+    player.stance = player.stance === 'prone' ? 'standing' : 'prone';
+    player.sliding = false;
+    player.slideTimer = 0;
+  }
+  if (input.crouchPressed) {
+    if (canSprint && player.onGround && !input.pronePressed) {
+      player.sliding = true;
+      player.slideTimer = SLIDE_DURATION;
+      player.stance = 'crouching';
+      player.slideDirection.copy(move).normalize();
+    } else if (!input.pronePressed && !player.sliding) {
+      player.stance = player.stance === 'crouching' ? 'standing' : 'crouching';
+    }
+  }
+  input.crouchPressed = false;
+  input.pronePressed = false;
+
+  if (player.sliding && !player.onGround) {
+    player.sliding = false;
+    player.slideTimer = 0;
+    player.stance = 'crouching';
+  }
+  if (player.sliding && input.keys[' ']) {
+    player.sliding = false;
+    player.slideTimer = 0;
+    player.stance = 'standing';
+    input.jumpBlockedUntilRelease = true;
+  }
+  if (player.sliding) {
+    player.slideTimer = Math.max(0, player.slideTimer - dt);
+    if (player.slideTimer === 0) {
+      player.sliding = false;
+      if (input.keys['shift']) player.stance = 'standing';
+    } else move.copy(player.slideDirection);
+  }
+  // Sprint resumes as soon as the slide ends, including during gunfire.
+  if (canSprint && player.onGround && !player.sliding) player.stance = 'standing';
+  const sprinting = canSprint && player.stance === 'standing' && !player.sliding;
+  const targetHeight = player.sliding
+    ? 0.78
+    : player.stance === 'prone'
+      ? PRONE_HEIGHT
+      : player.stance === 'crouching'
+        ? CROUCH_HEIGHT
+        : EYE_HEIGHT;
+  const previousHeight = player.stanceHeight;
+  player.stanceHeight += (targetHeight - player.stanceHeight) * Math.min(1, dt * 12);
+  // Keep the feet at the same world height while the eye moves with the stance.
+  player.pos.y += player.stanceHeight - previousHeight;
+  const stanceSpeed = player.stance === 'prone' ? 0.42 : player.stance === 'crouching' ? 0.68 : 1;
+  const sprintSpeed = player.sprintSpeed * getWeaponSprintMultiplier(weapon.weight);
+  const speed = player.sliding
+    ? sprintSpeed
+    : (sprinting ? sprintSpeed : player.walkSpeed * stanceSpeed) * lerp(1, weapon.adsMoveMul, adsT);
+
+  const feetY = player.pos.y - player.stanceHeight;
+  const bodyHeight = Math.max(0.7, player.stanceHeight + 0.2);
+  const proneOffset = player.stance === 'prone' ? 0.7 : 0;
+  const bodyOffsetX = forward.x * proneOffset;
+  const bodyOffsetZ = forward.z * proneOffset;
+  const bodyRadius = player.radius + (player.stance === 'prone' ? 0.35 : 0);
+  const bodies: CharacterBody[] =
+    game.mode === 'mp'
+      ? getAvatarColliders()
+      : enemies
+          .filter((enemy) => enemy.userData.dead !== true)
+          .map((enemy) => ({
+            x: enemy.position.x,
+            y: enemy.position.y,
+            z: enemy.position.z,
+            radius: 0.5,
+            height: 1.8,
+          }));
 
   if (move.lengthSq() > 0) {
     move.normalize().multiplyScalar(speed * dt);
     const newX = player.pos.x + move.x;
-    if (!collidesWithWall(newX, player.pos.z, player.radius, player.pos.y - 1.6)) {
+    if (
+      !blocksWorldMove(player.pos.x, player.pos.z, newX, player.pos.z, player.radius, feetY) &&
+      !blocksCharacterMove(
+        player.pos.x + bodyOffsetX,
+        player.pos.z + bodyOffsetZ,
+        newX + bodyOffsetX,
+        player.pos.z + bodyOffsetZ,
+        feetY,
+        bodyRadius,
+        bodyHeight,
+        bodies,
+      )
+    ) {
       player.pos.x = newX;
     }
     const newZ = player.pos.z + move.z;
-    if (!collidesWithWall(player.pos.x, newZ, player.radius, player.pos.y - 1.6)) {
+    if (
+      !blocksWorldMove(player.pos.x, player.pos.z, player.pos.x, newZ, player.radius, feetY) &&
+      !blocksCharacterMove(
+        player.pos.x + bodyOffsetX,
+        player.pos.z + bodyOffsetZ,
+        player.pos.x + bodyOffsetX,
+        newZ + bodyOffsetZ,
+        feetY,
+        bodyRadius,
+        bodyHeight,
+        bodies,
+      )
+    ) {
       player.pos.z = newZ;
     }
 
     // footsteps
-    player.stepTimer -= dt * (sprinting ? 1.6 : 1);
+    player.stepTimer -= dt * (sprinting ? 1.6 : player.stance === 'prone' ? 0.6 : 1);
     if (player.stepTimer <= 0 && player.onGround) {
       sounds.step();
       player.stepTimer = 0.45;
@@ -69,18 +178,19 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   player.pos.z = Math.max(-bound, Math.min(bound, player.pos.z));
 
   // jump
-  if (input.keys[' '] && player.onGround) {
+  if (input.keys[' '] && !input.jumpBlockedUntilRelease && player.onGround) {
     player.velY = player.jumpForce;
     player.onGround = false;
     sounds.jump();
   }
 
   // gravity
+  const previousFeetY = player.pos.y - player.stanceHeight;
   player.velY -= player.gravity * dt;
   player.pos.y += player.velY * dt;
 
   // ground collision (height-aware: basements and upper floors)
-  const groundY = getGroundHeight(player.pos.x, player.pos.z, player.pos.y - 1.6) + 1.6;
+  const groundY = getGroundHeight(player.pos.x, player.pos.z, previousFeetY) + player.stanceHeight;
   if (player.pos.y <= groundY) {
     if (!player.onGround && player.velY < -3) {
       sounds.land();
@@ -112,11 +222,14 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
     camera.fov = fov;
     camera.updateProjectionMatrix();
   }
-  updateCrosshair(adsT, getRecoilKick());
-  updateScope(adsT);
+  updateCrosshair(adsT, getRecoilKick(), sprinting || player.sliding);
+  updateScope(adsT, dt);
 
   return {
     moving: move.lengthSq() > 0 && player.onGround,
     sprinting,
+    crouched: player.stance === 'crouching',
+    prone: player.stance === 'prone',
+    sliding: player.sliding,
   };
 }

@@ -3,7 +3,7 @@ import type { WeaponDefinition } from '../types';
 
 export const mp5: WeaponDefinition = {
   presentation: {
-    restPosition: { x: 0.25, y: -0.22, z: -0.3 },
+    restPosition: { x: 0.25, y: -0.22, z: -0.18 },
     adsDefault: { y: -0.13, z: -0.28 },
     sprintPose: { posX: 0.08, dip: 0.19, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
     reloadPose: { dip: 0.25, rotation: 0.6 },
@@ -16,6 +16,7 @@ export const mp5: WeaponDefinition = {
   recoilKick: 0.025,
   recoilRecovery: 14,
   hipSpread: 0.065,
+  weight: 3.1,
   adsFov: 48,
   adsSpreadMul: 0.3,
   adsRecoilMul: 0.55,
@@ -32,5 +33,6 @@ export const mp5: WeaponDefinition = {
     maxSpreadScale: 1.7,
   },
   sound: sounds.arShot,
+  boltSound: sounds.mp5Bolt,
   reloadTime: 1.8,
 };

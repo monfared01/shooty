@@ -170,7 +170,7 @@ export function buildSniper(): THREE.Group {
   g.add(flash);
 
   // ---- hands ----
-  const { leftHand } = addHands(g, {
+  const { leftHand, rightHand } = addHands(g, {
     skinMat: M.skin,
     sleeveMat: M.sleeve,
     rightPos: new THREE.Vector3(0.01, -0.14, 0.0),
@@ -193,8 +193,12 @@ export function buildSniper(): THREE.Group {
   g.userData.slide = bolt;
   g.userData.slideBasePos = bolt.position.clone();
   g.userData.slideTravel = 0.09;
+  g.userData.boltPoint = new THREE.Vector3(0.085, 0.02, -0.1);
   g.userData.leftHand = leftHand;
   g.userData.leftHandBasePos = leftHand.position.clone();
+  g.userData.rightHand = rightHand;
+  g.userData.rightHandBasePos = rightHand.position.clone();
+  g.userData.boltHand = 'right';
   g.userData.adsOffset = new THREE.Vector3(-REST.x, -SCOPE_Y - REST.y, 0);
   return g;
 }

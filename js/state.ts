@@ -13,6 +13,9 @@ export interface WeaponState {
   switching: boolean;
   switchTimer: number;
   switchSwapped: boolean;
+  boltCycleTimer: number;
+  boltSoundPlayed: boolean;
+  reloadBolt: boolean;
 }
 
 export interface GameState {
@@ -41,6 +44,9 @@ export function createWeaponState(key: WeaponKey = 'pistol'): WeaponState {
     switching: false,
     switchTimer: 0,
     switchSwapped: false,
+    boltCycleTimer: 0,
+    boltSoundPlayed: false,
+    reloadBolt: true,
   };
 }
 

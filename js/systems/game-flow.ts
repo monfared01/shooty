@@ -11,6 +11,7 @@ import { updateHUD, msgEl, showMenu } from '../ui/hud';
 import { resetArmor, cancelArmorUse } from './armor';
 import { applyMap } from '../world/map';
 import { KITS } from '../weapons/definitions';
+import { hideSlideLegs } from '../models/slide-legs';
 
 const DEATH_MENU_DELAY = 3; // seconds of watching yourself fall before the menu appears
 let deathTimer = -1; // < 0 when not dying
@@ -18,6 +19,7 @@ let deathTimer = -1; // < 0 when not dying
 export function endGame(): void {
   if (game.gameOver) return;
   cancelArmorUse();
+  hideSlideLegs();
   input.mouseDown = false;
   input.adsHeld = false;
   game.gameOver = true; // freezes input / shooting; update.ts keeps running the death sequence
@@ -42,8 +44,14 @@ export function updateDeathSequence(dt: number): void {
 export function resetGame(): void {
   deathTimer = -1;
   resetDeathCam();
+  hideSlideLegs();
   applyMap();
   player.pos.set(0, 1.6, 0);
+  player.stance = 'standing';
+  player.stanceHeight = 1.6;
+  player.sliding = false;
+  player.slideTimer = 0;
+  player.slideDirection.set(0, 0, -1);
   player.velY = 0;
   player.onGround = true;
   player.yaw = 0;

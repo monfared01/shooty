@@ -5,6 +5,8 @@ import { animateWalk, poseUpper, triggerShotFx, type EnemyUserData } from '../sy
 import { sounds } from '../audio/sounds';
 import { TEAM_COLORS, TEAM_NAMES } from './protocol';
 import type { PoseState, TeamId } from './protocol';
+import { getWeaponSprintMultiplier, WEAPONS, type WeaponKey } from '../weapons/definitions';
+import type { CharacterBody } from '../world/character-collision';
 
 // One avatar per remote player. Poses arrive at ~20 Hz and are rendered INTERP_DELAY seconds
 // in the past so there are normally two snapshots to interpolate between.
@@ -28,6 +30,7 @@ export interface Avatar {
   name: string;
   team: TeamId;
   group: THREE.Group;
+  body: THREE.Group;
   tag: THREE.Sprite;
   buffer: Snapshot[];
   hasPose: boolean;
@@ -35,6 +38,9 @@ export interface Avatar {
   hitFlash: number;
   speed: number;
   sprinting: boolean;
+  crouchBlend: number;
+  proneBlend: number;
+  slideBlend: number;
   lastWeapon: string;
   materials: THREE.MeshStandardMaterial[];
   disposables: THREE.Material[];
@@ -49,6 +55,8 @@ export interface RosterEntry {
 const avatars = new Map<string, Avatar>();
 
 const now = (): number => performance.now() / 1000;
+
+const isWeaponKey = (key: string): key is WeaponKey => Object.hasOwn(WEAPONS, key);
 
 function makeTag(name: string, team: TeamId): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -82,12 +90,14 @@ function makeTag(name: string, team: TeamId): THREE.Sprite {
 
 function createAvatar(info: RosterEntry): Avatar {
   // buildEnemyModel() creates fresh materials per call, so tinting never leaks into solo enemies
-  const group = buildEnemyModel();
+  const body = buildEnemyModel();
+  const group = new THREE.Group();
+  group.add(body);
   const teamColor = new THREE.Color(TEAM_COLORS[info.team]);
   const tint = new THREE.Color(0xffffff).lerp(teamColor, 0.65);
   const materials: THREE.MeshStandardMaterial[] = [];
   const seen = new Set<THREE.Material>();
-  const u = group.userData as EnemyUserData;
+  const u = body.userData as EnemyUserData;
 
   group.traverse((child: THREE.Object3D) => {
     child.userData.playerId = info.id; // every node; meshes are what the raycaster sees
@@ -133,6 +143,7 @@ function createAvatar(info: RosterEntry): Avatar {
     name: info.name,
     team: info.team,
     group,
+    body,
     tag,
     buffer: [],
     hasPose: false,
@@ -140,6 +151,9 @@ function createAvatar(info: RosterEntry): Avatar {
     hitFlash: 0,
     speed: 0,
     sprinting: false,
+    crouchBlend: 0,
+    proneBlend: 0,
+    slideBlend: 0,
     lastWeapon: 'pistol',
     materials,
     disposables,
@@ -222,8 +236,8 @@ export function teleportAvatar(id: string, x: number, y: number, z: number, yaw:
 export function avatarShot(id: string): void {
   const av = avatars.get(id);
   if (!av || av.dead || !av.group.visible) return;
-  triggerShotFx(av.group);
-  const u = av.group.userData as EnemyUserData;
+  triggerShotFx(av.body);
+  const u = av.body.userData as EnemyUserData;
   u.flashT = FLASH_TIME;
   u.recoilT = RECOIL_TIME;
   if (av.group.position.distanceTo(camera.position) < 45) sounds.enemyShot();
@@ -245,6 +259,22 @@ export function getAvatarList(): { group: THREE.Group; team: TeamId; alive: bool
     team: a.team,
     alive: !a.dead && a.group.visible,
   }));
+}
+
+export function getAvatarColliders(): CharacterBody[] {
+  const bodies: CharacterBody[] = [];
+  for (const av of avatars.values()) {
+    if (av.dead || !av.group.visible) continue;
+    const proneOffset = av.proneBlend * 0.7;
+    bodies.push({
+      x: av.group.position.x + Math.sin(av.group.rotation.y) * proneOffset,
+      y: av.group.position.y,
+      z: av.group.position.z + Math.cos(av.group.rotation.y) * proneOffset,
+      radius: 0.5 + av.proneBlend * 0.35,
+      height: Math.max(0.65, 1.8 - av.crouchBlend * 0.55 - av.proneBlend * 1.15),
+    });
+  }
+  return bodies;
 }
 
 export function getAvatarTeam(id: string): TeamId | undefined {
@@ -291,6 +321,9 @@ function sample(av: Avatar, rt: number): PoseState | null {
     pitch: pa.pitch + (pb.pitch - pa.pitch) * k,
     moving: near.moving,
     sprinting: near.sprinting,
+    crouched: near.crouched,
+    prone: near.prone,
+    sliding: near.sliding,
     weapon: near.weapon,
   };
 }
@@ -312,31 +345,65 @@ export function updateAvatars(dt: number): void {
       g.visible = true;
       g.position.set(pose.x, pose.y, pose.z);
       g.rotation.y = pose.yaw + Math.PI; // model faces +Z, the player's forward is -Z at yaw 0
-      av.speed = pose.moving ? (pose.sprinting ? SPRINT_SPEED : WALK_SPEED) : 0;
+      const sprintSpeed =
+        SPRINT_SPEED *
+        (isWeaponKey(pose.weapon) ? getWeaponSprintMultiplier(WEAPONS[pose.weapon].weight) : 1);
+      av.speed = !pose.moving
+        ? 0
+        : pose.sliding
+          ? sprintSpeed
+          : pose.sprinting
+            ? sprintSpeed
+            : pose.prone
+              ? WALK_SPEED * 0.35
+              : pose.crouched
+                ? WALK_SPEED * 0.68
+                : WALK_SPEED;
       av.sprinting = pose.sprinting;
       av.lastWeapon = pose.weapon;
     }
     if (!g.visible) continue;
 
-    const u = g.userData as EnemyUserData;
+    const body = av.body;
+    av.crouchBlend += ((pose?.crouched ? 1 : 0) - av.crouchBlend) * (1 - Math.exp(-dt * 9));
+    av.proneBlend += ((pose?.prone ? 1 : 0) - av.proneBlend) * (1 - Math.exp(-dt * 7));
+    av.slideBlend += ((pose?.sliding ? 1 : 0) - av.slideBlend) * (1 - Math.exp(-dt * 14));
+    const lowPose = Math.max(av.crouchBlend, av.slideBlend * 0.9);
+    body.scale.y = 1 - av.proneBlend * 0.04;
+    body.rotation.x = av.proneBlend * 1.42 + av.slideBlend * 0.22;
+    av.tag.position.y = 2.25 - lowPose * 0.55 - av.proneBlend * 0.95;
+    const u = body.userData as EnemyUserData;
     u.sinceShot += dt;
     u.recoilT -= dt;
     u.flashT -= dt;
     // shouldered rifle unless sprinting (low ready)
-    const aimTarget = av.sprinting ? 0 : 1;
+    const aimTarget = av.sprinting || pose?.sliding ? 0 : 1;
     u.aimBlend += (aimTarget - u.aimBlend) * (1 - Math.exp(-dt * 8));
 
     const dist = g.position.distanceTo(camera.position);
-    animateWalk(g, dt, av.speed, dist);
+    animateWalk(body, dt, av.speed, dist);
 
     // aim point in the avatar's own frame, along its look pitch
     const pitch = pose ? pose.pitch : 0;
     const aim = new THREE.Vector3(
       0,
-      EYE_HEIGHT + AIM_DISTANCE * Math.sin(pitch),
+      (pose?.prone ? 0.58 : pose?.crouched || pose?.sliding ? 1.02 : EYE_HEIGHT) +
+        AIM_DISTANCE * Math.sin(pitch),
       AIM_DISTANCE * Math.cos(pitch),
     );
-    poseUpper(g, dt, aim);
+    poseUpper(body, dt, aim);
+
+    // Squat through the leg joints and lower the pelvis and torso. The slide
+    // blends into the same low stance while its body lean fades in separately.
+    u.hips.position.y -= lowPose * 0.18;
+    u.legL.rotation.x += lowPose * -0.5;
+    u.legR.rotation.x += lowPose * -0.5;
+    u.kneeL.rotation.x += lowPose * 1.05;
+    u.kneeR.rotation.x += lowPose * 1.05;
+    u.footL.rotation.x += lowPose * -0.55;
+    u.footR.rotation.x += lowPose * -0.55;
+    u.upper.position.y = -lowPose * 0.16;
+    u.upper.rotation.x += lowPose * 0.08;
 
     u.muzzleFlash.visible = u.flashT > 0;
     if (u.muzzleFlash.visible) u.muzzleFlash.scale.setScalar(0.8 + Math.random() * 0.4);

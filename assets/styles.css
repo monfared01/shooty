@@ -296,6 +296,25 @@ body {
   pointer-events: none;
   opacity: 0;
 }
+#scopeBreathHint {
+  position: absolute;
+  left: 50%;
+  bottom: 8vh;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  color: #e8e5d7;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(220, 220, 200, 0.35);
+  border-radius: 4px;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+#scopeBreathHint kbd {
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+}
 /* window = 86% of viewport height, always a true circle; the huge outer box-shadow is the black mask */
 #scopeWindow {
   position: absolute;

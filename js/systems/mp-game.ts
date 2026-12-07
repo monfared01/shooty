@@ -8,6 +8,7 @@ import { game, createWeaponState, createMagAmmo } from '../state';
 import { KITS } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { setActiveWeaponModel } from '../models/weapons/viewmodel';
+import { hideSlideLegs } from '../models/slide-legs';
 import {
   updateHUD,
   dmgFlashEl,
@@ -45,7 +46,6 @@ import {
 const EYE = 1.6;
 const SEND_INTERVAL = 1 / STATE_HZ;
 const MOVE_EPS = 0.5; // m/s of horizontal travel that counts as "moving"
-const SPRINT_EPS = 6.5;
 
 let session: Session | null = null;
 let unsubs: (() => void)[] = [];
@@ -155,7 +155,13 @@ function pickSpawn(team: TeamId, index: number): { x: number; y: number; z: numb
 }
 
 function placePlayer(x: number, y: number, z: number, yaw: number): void {
+  hideSlideLegs();
   player.pos.set(x, y + EYE, z);
+  player.stance = 'standing';
+  player.stanceHeight = EYE;
+  player.sliding = false;
+  player.slideTimer = 0;
+  player.slideDirection.set(0, 0, -1);
   player.velY = 0;
   player.onGround = true;
   player.yaw = yaw;
@@ -174,6 +180,7 @@ function refillWeapons(): void {
 }
 
 function setDead(): void {
+  hideSlideLegs();
   dead = true;
   deathAt = performance.now() / 1000;
   player.hp = 0;
@@ -208,6 +215,7 @@ function emit(name: string, detail: unknown): void {
 }
 
 function freezeWorld(): void {
+  hideSlideLegs();
   game.gameOver = true; // update.ts stops the local simulation; suppresses the pause menu
   input.mouseDown = false;
   input.adsHeld = false;
@@ -374,7 +382,7 @@ export function leaveMultiplayer(): void {
 }
 
 // Per frame while game.mode === 'mp' (runs even when the mouse is released).
-export function updateMultiplayer(dt: number): void {
+export function updateMultiplayer(dt: number, localSprinting: boolean): void {
   const s = session;
   if (!s) return;
 
@@ -385,7 +393,7 @@ export function updateMultiplayer(dt: number): void {
   if (dt > 0) {
     const speed = Math.hypot(player.pos.x - lastX, player.pos.z - lastZ) / dt;
     if (speed > MOVE_EPS) moveSeen = true;
-    if (speed > SPRINT_EPS) sprintSeen = true;
+    if (localSprinting && speed > MOVE_EPS) sprintSeen = true;
   }
   lastX = player.pos.x;
   lastZ = player.pos.z;
@@ -398,12 +406,15 @@ export function updateMultiplayer(dt: number): void {
     if (!dead) {
       s.sendPose({
         x: player.pos.x,
-        y: player.pos.y - EYE,
+        y: player.pos.y - player.stanceHeight,
         z: player.pos.z,
         yaw: player.yaw,
         pitch: player.pitch,
         moving: moveSeen,
-        sprinting: sprintSeen,
+        sprinting: sprintSeen && !player.sliding,
+        crouched: player.stance === 'crouching',
+        prone: player.stance === 'prone',
+        sliding: player.sliding,
         weapon: game.currentWeaponKey,
       });
     }

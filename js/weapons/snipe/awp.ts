@@ -4,7 +4,7 @@ import type { WeaponDefinition } from '../types';
 // Bolt-action sniper rifle: full-screen scope, 30% hp on arm/leg, 65% on body, 100% on head.
 export const sniper: WeaponDefinition = {
   presentation: {
-    restPosition: { x: 0.25, y: -0.23, z: -0.3 },
+    restPosition: { x: 0.25, y: -0.23, z: -0.18 },
     adsDefault: { y: -0.16, z: -0.28 },
     sprintPose: { posX: 0.08, dip: 0.22, posZ: 0.04, rotX: -0.45, rotY: 0.3, rotZ: 0.12 },
     reloadPose: { dip: 0.25, rotation: 0.6 },
@@ -17,6 +17,7 @@ export const sniper: WeaponDefinition = {
   recoilKick: 0.09,
   recoilRecovery: 6,
   hipSpread: 0.2,
+  weight: 5,
   adsFov: 20,
   adsEyeDist: 0.3,
   scoped: true,
@@ -37,5 +38,6 @@ export const sniper: WeaponDefinition = {
     maxSpreadScale: 1,
   },
   sound: sounds.sniperShot,
+  boltSound: sounds.sniperBolt,
   reloadTime: 2.8,
 };

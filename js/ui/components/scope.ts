@@ -3,6 +3,7 @@ class GameScopeElement extends HTMLElement {
     if (this.firstChild) return;
     this.innerHTML = `
       <div id="scopeOverlay" aria-hidden="true">
+        <div id="scopeBreathHint">Hold <kbd>SHIFT</kbd> to steady aim</div>
         <div id="scopeWindow">
           <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet">
             <path d="M0 100H92M108 100H200M100 0V92M100 108V200" stroke="#000" stroke-width="0.5" fill="none" />

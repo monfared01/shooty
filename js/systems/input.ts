@@ -6,12 +6,16 @@ import { msgEl, showMenu } from '../ui/hud';
 import { useArmor } from './armor';
 import { camera } from '../core/scene';
 import { getAds, HIP_FOV } from './ads';
+import { hideSlideLegs } from '../models/slide-legs';
 
 export interface InputState {
   keys: Record<string, boolean>;
   mouseDown: boolean;
   adsHeld: boolean;
   pointerLocked: boolean;
+  crouchPressed: boolean;
+  pronePressed: boolean;
+  jumpBlockedUntilRelease: boolean;
 }
 
 export const input: InputState = {
@@ -19,6 +23,9 @@ export const input: InputState = {
   mouseDown: false,
   adsHeld: false,
   pointerLocked: false,
+  crouchPressed: false,
+  pronePressed: false,
+  jumpBlockedUntilRelease: false,
 };
 
 // right mouse button is hold-to-aim; the browser context menu is suppressed
@@ -27,12 +34,16 @@ document.addEventListener('contextmenu', (e: MouseEvent): void => e.preventDefau
 document.addEventListener('keydown', (e: KeyboardEvent): void => {
   input.keys[e.key.toLowerCase()] = true;
   if (e.key === 'Shift') input.keys['shift'] = true;
+  if (!e.repeat && e.key.toLowerCase() === 'c') input.crouchPressed = true;
+  if (!e.repeat && (e.key === 'Control' || e.key === 'ControlLeft' || e.key === 'ControlRight'))
+    input.pronePressed = true;
   if (e.key === ' ') e.preventDefault();
 });
 
 document.addEventListener('keyup', (e: KeyboardEvent): void => {
   input.keys[e.key.toLowerCase()] = false;
   if (e.key === 'Shift') input.keys['shift'] = false;
+  if (e.key === ' ') input.jumpBlockedUntilRelease = false;
 });
 
 // The held state of both buttons is derived from the event's `buttons` bitmask on every
@@ -93,6 +104,7 @@ document.addEventListener('pointerlockchange', (): void => {
   if (input.pointerLocked) msgEl.classList.add('hidden');
   else {
     input.adsHeld = false;
+    hideSlideLegs();
     if (!game.gameOver) showMenu();
   }
 });

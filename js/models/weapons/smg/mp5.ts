@@ -22,6 +22,10 @@ export function buildMP5(): THREE.Group {
   g.add(at(rbox(0.008, 0.035, 0.095, M.dark, 0.003, 2), 0.061, 0.015, -0.31));
   g.add(at(rbox(0.018, 0.015, 0.12, M.steel, 0.004, 2), -0.066, 0.025, -0.28)); // cocking tube
   g.add(at(cyl(0.012, 0.13, M.blackSteel, 16), -0.068, 0.027, -0.3));
+  const cockingHandle = new THREE.Group();
+  cockingHandle.add(at(cyl(0.009, 0.045, M.blackSteel, 12), -0.068, 0.027, -0.26));
+  cockingHandle.add(at(ball(0.012, M.rubber), -0.068, 0.027, -0.235));
+  g.add(cockingHandle);
 
   // Fixed iron sights and a short top rail.
   g.add(at(rbox(0.07, 0.012, 0.34, M.blackSteel, 0.004), 0, 0.045, -0.31));
@@ -104,6 +108,10 @@ export function buildMP5(): THREE.Group {
   g.userData.mag = mag;
   g.userData.magBasePos = mag.position.clone();
   g.userData.newMag = newMag;
+  g.userData.slide = cockingHandle;
+  g.userData.slideBasePos = cockingHandle.position.clone();
+  g.userData.slideTravel = 0.045;
+  g.userData.boltPoint = new THREE.Vector3(-0.068, 0.027, -0.235);
   g.userData.leftHand = leftHand;
   g.userData.leftHandBasePos = leftHand.position.clone();
   g.userData.adsOffset = new THREE.Vector3(-REST.x, -SIGHT_Y - REST.y, 0);

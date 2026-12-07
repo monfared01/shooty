@@ -42,6 +42,9 @@ export interface PoseState {
   pitch: number;
   moving: boolean;
   sprinting: boolean;
+  crouched: boolean;
+  prone: boolean;
+  sliding: boolean;
   weapon: string; // WeaponKey
 }
 

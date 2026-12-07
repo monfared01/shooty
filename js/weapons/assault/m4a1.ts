@@ -3,7 +3,7 @@ import type { WeaponDefinition } from '../types';
 
 export const ar: WeaponDefinition = {
   presentation: {
-    restPosition: { x: 0.25, y: -0.22, z: -0.3 },
+    restPosition: { x: 0.25, y: -0.22, z: -0.18 },
     adsDefault: { y: -0.14, z: -0.28 },
     sprintPose: { posX: 0.08, dip: 0.2, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
     reloadPose: { dip: 0.25, rotation: 0.6 },
@@ -16,6 +16,7 @@ export const ar: WeaponDefinition = {
   recoilKick: 0.03,
   recoilRecovery: 12,
   hipSpread: 0.08,
+  weight: 3.4,
   // COD-style assault-rifle scope: the gun stays visible and you look through the scope's
   // eyepiece (adsEyeDist = distance from the eye to the eyepiece lens). ~2.4x zoom.
   adsFov: 35,
@@ -39,5 +40,6 @@ export const ar: WeaponDefinition = {
     maxSpreadScale: 2.0,
   },
   sound: sounds.arShot,
+  boltSound: sounds.arBolt,
   reloadTime: 2.2,
 };

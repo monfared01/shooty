@@ -3,7 +3,7 @@ import type { WeaponDefinition } from '../types';
 
 export const pistol: WeaponDefinition = {
   presentation: {
-    restPosition: { x: 0.22, y: -0.2, z: -0.36 },
+    restPosition: { x: 0.22, y: -0.2, z: -0.24 },
     adsDefault: { y: -0.09, z: -0.25 },
     sprintPose: { posX: 0.06, dip: 0.12, posZ: 0.05, rotX: 0.55, rotY: 0.35, rotZ: -0.2 },
     reloadPose: { dip: 0.06, rotation: 0.22 },
@@ -16,6 +16,7 @@ export const pistol: WeaponDefinition = {
   recoilKick: 0.06,
   recoilRecovery: 8,
   hipSpread: 0.05,
+  weight: 2.0,
   adsFov: 55,
   adsSpreadMul: 0.25,
   adsRecoilMul: 0.6,
@@ -32,5 +33,6 @@ export const pistol: WeaponDefinition = {
     maxSpreadScale: 1.5,
   },
   sound: sounds.pistolShot,
+  boltSound: sounds.pistolBolt,
   reloadTime: 1.4,
 };

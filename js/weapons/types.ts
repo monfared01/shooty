@@ -34,6 +34,8 @@ export interface WeaponDefinition {
   recoilKick: number;
   recoilRecovery: number;
   hipSpread: number;
+  /** Weapon mass in kilograms. */
+  weight: number;
   adsFov: number;
   adsSpreadMul: number;
   adsRecoilMul: number;
@@ -47,5 +49,6 @@ export interface WeaponDefinition {
   zoneDamage?: Record<HitZone, number>;
   recoilPattern: RecoilPattern;
   sound: () => void;
+  boltSound: () => void;
   reloadTime: number;
 }

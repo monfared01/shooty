@@ -133,6 +133,7 @@ export function buildPistol(): THREE.Group {
   g.userData.slide = slide;
   g.userData.slideBasePos = slide.position.clone();
   g.userData.slideTravel = 0.04;
+  g.userData.boltPoint = new THREE.Vector3(0, 0.12, -0.04);
   g.userData.leftHand = leftHand;
   g.userData.leftHandBasePos = leftHand.position.clone();
   g.userData.reloadHandOffset = new THREE.Vector3(0, 0.045, 0.14);
