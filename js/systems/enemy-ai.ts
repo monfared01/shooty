@@ -7,12 +7,11 @@ import { game } from '../state';
 import { sounds } from '../audio/sounds';
 import { updateHUD, dmgFlashEl, showDamageDirection } from '../ui/hud';
 import { collidesWithWall, getGroundHeight } from '../world/collision';
-import { wallGroup, platform } from '../world/map';
+import { getMapHalf, mapColliders } from '../world/map';
 import { endGame } from './game-flow';
 import { killEnemy } from './corpses';
 import { solveArm, lookQuat } from './enemy-rig';
 
-import { MAP_SIZE } from '../config/constants';
 import { LEG, ARM } from '../models/characters/enemy';
 
 // Eye lenses on the goggles (userData.eyes)
@@ -333,7 +332,7 @@ export function hasClearShot(enemy: THREE.Group): boolean {
   const dist = toEye.length();
   raycaster.set(from, toEye.normalize());
   raycaster.far = dist;
-  const hits = raycaster.intersectObjects([...wallGroup.children, platform], false);
+  const hits = raycaster.intersectObjects(mapColliders, false);
   return !(hits.length > 0 && hits[0]!.distance < dist - 0.5);
 }
 
@@ -357,7 +356,7 @@ export function enemyShoot(enemy: THREE.Group): void {
 
   raycaster.set(from, dir);
   raycaster.far = dist;
-  const wallHits = raycaster.intersectObjects([...wallGroup.children, platform], false);
+  const wallHits = raycaster.intersectObjects(mapColliders, false);
   const blocked = wallHits.length > 0 && wallHits[0]!.distance < dist - 0.5;
   sounds.enemyShot();
   if (blocked) return;
@@ -374,7 +373,6 @@ const NOTICE_NEAR = 4.5; // closer than this they notice you from any angle
 const LOSE_TIME = 7; // alerted enemies give up searching after this long
 const SEARCH_REACHED = 1.2;
 const IDLE_SPEED = 0.45; // wander speed relative to full speed
-const MAP_LIMIT = MAP_SIZE / 2 - 1.5;
 
 const _dir = new THREE.Vector3();
 
@@ -424,12 +422,13 @@ function turnTo(e: THREE.Group, angle: number, rate: number, dt: number): number
 function moveEnemy(e: THREE.Group, dx: number, dz: number, careful: boolean): boolean {
   const nx = e.position.x + dx;
   const nz = e.position.z + dz;
+  const mapLimit = getMapHalf() - 1.5;
   const ok = (x: number, z: number): boolean =>
     !collidesWithWall(x, z, 0.5, e.position.y) &&
     (!careful ||
-      (Math.abs(x) < MAP_LIMIT &&
-        Math.abs(z) < MAP_LIMIT &&
-        Math.abs(getGroundHeight(x, z) - e.position.y) < 0.35));
+      (Math.abs(x) < mapLimit &&
+        Math.abs(z) < mapLimit &&
+        Math.abs(getGroundHeight(x, z, e.position.y) - e.position.y) < 0.35));
   let moved = false;
   if (ok(nx, e.position.z)) {
     e.position.x = nx;
@@ -535,7 +534,7 @@ export function updateEnemies(dt: number): void {
     }
 
     // Gravity: fall when walking off an edge, snap up ramps.
-    const groundY = getGroundHeight(e.position.x, e.position.z);
+    const groundY = getGroundHeight(e.position.x, e.position.z, e.position.y);
     let vy = u.velY ?? 0;
     if (e.position.y > groundY + 0.05) {
       vy -= 20 * dt;

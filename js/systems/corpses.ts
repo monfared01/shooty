@@ -386,7 +386,7 @@ function collideGround(b: Body, h: number): boolean {
     const wx = b.x.x + rr.x;
     const wy = b.x.y + rr.y;
     const wz = b.x.z + rr.z;
-    const depth = getGroundHeight(wx, wz) + pt.r - wy;
+    const depth = getGroundHeight(wx, wz, wy) + pt.r - wy;
     if (depth <= 0) continue;
     touched = true;
 

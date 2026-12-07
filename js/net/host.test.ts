@@ -24,7 +24,7 @@ function ok(c: boolean, m: string): void {
 const h = new Host(
   'tfps-AAAA',
   'host',
-  { name: 'r', maxScore: 2, maxPlayers: 3 },
+  { name: 'r', maxScore: 2, maxPlayers: 3, map: 'foundry' },
   { manualPoseFlush: true },
 );
 const a = conn('a'),

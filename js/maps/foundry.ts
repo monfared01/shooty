@@ -1,0 +1,54 @@
+import { border } from './geometry';
+import type { MapDefinition, Wall } from './types';
+
+const FOUNDRY_INTERIOR: Wall[] = [
+  [-8, -8, 1, 8],
+  [-8, -8, 8, 1],
+  [8, -8, 1, 8],
+  [8, -8, 8, 1],
+  [8, 8, 1, 8],
+  [8, 8, 8, 1],
+  [-8, 8, 1, 8],
+  [-8, 8, 8, 1],
+  [0, -14, 8, 1],
+  [0, 14, 8, 1],
+  [-14, 0, 1, 8],
+  [14, 0, 1, 8],
+  [-4, 0, 1, 4],
+  [4, 0, 1, 4],
+  [0, -4, 4, 1],
+  [0, 4, 4, 1],
+  [-18, -16, 4, 1],
+  [-18, -16, 1, 4],
+  [18, -16, 4, 1],
+  [18, -16, 1, 4],
+  [-18, 16, 4, 1],
+  [-18, 16, 1, 4],
+  [18, 16, 4, 1],
+  [18, 16, 1, 4],
+  [12, -3, 6, 1],
+  [-14, 10, 1, 5],
+];
+
+
+export const FOUNDRY: MapDefinition = {
+id: 'foundry',
+    name: 'FOUNDRY',
+    desc: 'Ramps and a raised platform over a factory floor',
+    style: 'factory',
+    size: 48,
+    walls: [...border(), ...FOUNDRY_INTERIOR],
+    slabs: [{ x: 12, z: -12, width: 16, depth: 16, base: 0, top: 2.2 }],
+    ramps: [{ minX: 2, maxX: 6, minZ: -17, maxZ: -7, axis: 'x', yMin: 0, yMax: 2.2 }],
+    pits: [],
+    windows: [],
+    props: [],
+    theme: {
+      floor: 0x9a9a96,
+      wall: 0x8d8f8b,
+      accent: 0xffa860,
+      fog: 0x8f7a6c,
+      skyHorizon: 0x8f7a6c,
+      skyTop: 0x1d2b48,
+    },
+};

@@ -2,6 +2,7 @@
 // rules can be tested without WebRTC.
 import { Emitter } from './emitter';
 import { parseClientMsg, cleanName } from './validate';
+import { DEFAULT_MAP, isMapKey } from '../maps/definitions';
 import { MAX_PLAYERS, RESPAWN_SECONDS, STATE_HZ, TEAM_SPAWNS } from './protocol';
 import type {
   ClientMsg,
@@ -73,6 +74,7 @@ export class Host {
       name: String(config.name).slice(0, 32) || 'Room',
       maxScore: Math.max(1, Math.floor(config.maxScore) || 1),
       maxPlayers: Math.max(2, Math.min(MAX_PLAYERS, Math.floor(config.maxPlayers) || MAX_PLAYERS)),
+      map: isMapKey(config.map) ? config.map : DEFAULT_MAP,
     };
     this.addPlayer(selfId, cleanName(selfName), 0, null);
     if (!opts.manualPoseFlush)

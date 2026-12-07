@@ -18,7 +18,7 @@ export class Client {
   readonly events = new Emitter<SessionEvents>();
   myId = '';
   lobby: LobbyState = {
-    config: { name: '', maxScore: 0, maxPlayers: 0 },
+    config: { name: '', maxScore: 0, maxPlayers: 0, map: 'foundry' },
     players: [],
     scores: [0, 0],
     phase: 'lobby',

@@ -54,7 +54,7 @@ export function updateDeathCam(dt: number): void {
     x = x0;
     z = z0;
   }
-  const floor = getGroundHeight(x, z) + LAND_HEIGHT;
+  const floor = getGroundHeight(x, z, y0 - 1.6) + LAND_HEIGHT;
   camera.position.set(x, y0 + (floor - y0) * fall, z);
   camera.rotation.set(
     pitch0 + (-0.5 - pitch0) * settle,

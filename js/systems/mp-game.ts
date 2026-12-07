@@ -15,8 +15,8 @@ import {
   showHitMarker,
   showMenu,
 } from '../ui/hud';
-import { collidesWithWall } from '../world/collision';
-import { PLATFORM_H } from '../config/constants';
+import { collidesWithWall, getGroundHeight } from '../world/collision';
+import { applyMap, getActiveMap, getMapHalf } from '../world/map';
 import { input } from './input';
 import { startDeathCam, updateDeathCam, resetDeathCam } from './death-cam';
 import { resetArmor, cancelArmorUse } from './armor';
@@ -128,19 +128,24 @@ function spotIsClear(x: number, y: number, z: number): boolean {
 // Picks a free feet position for a team spawn. The protocol spawns are at y = 0, but some lie on
 // the raised platform, where ground-level collision rejects them: retry them on top of it.
 function pickSpawn(team: TeamId, index: number): { x: number; y: number; z: number; yaw: number } {
-  const spots = TEAM_SPAWNS[team];
+  const custom = getActiveMap().teamSpawns?.[team];
+  const spots = custom
+    ? custom.map((s) => ({ x: s.x, y: 0, z: s.z, yaw: s.yaw }))
+    : TEAM_SPAWNS[team];
   for (let i = 0; i < spots.length; i++) {
     const s = spots[(index + i) % spots.length]!;
     if (spotIsClear(s.x, s.y, s.z)) return { ...s };
-    if (spotIsClear(s.x, PLATFORM_H, s.z)) return { x: s.x, y: PLATFORM_H, z: s.z, yaw: s.yaw };
+    const top = getGroundHeight(s.x, s.z, 0);
+    if (top > 0 && spotIsClear(s.x, top, s.z)) return { x: s.x, y: top, z: s.z, yaw: s.yaw };
   }
   // every protocol spawn is blocked: scan outward from the first one
   const base = spots[0]!;
+  const limit = getMapHalf() - 2;
   for (let r = 1; r < 14; r++) {
     for (let a = 0; a < 12; a++) {
       const x = base.x + Math.cos((a / 12) * Math.PI * 2) * r;
       const z = base.z + Math.sin((a / 12) * Math.PI * 2) * r;
-      if (Math.abs(x) < 22 && Math.abs(z) < 22 && spotIsClear(x, 0, z)) {
+      if (Math.abs(x) < limit && Math.abs(z) < limit && spotIsClear(x, 0, z)) {
         return { x, y: 0, z, yaw: base.yaw };
       }
     }
@@ -284,6 +289,9 @@ export function startMultiplayerMatch(s: Session): void {
   game.mode = 'mp';
   game.started = true;
   game.gameOver = false;
+
+  // Build the arena the host picked before spawns are resolved.
+  applyMap(s.lobby.config.map);
 
   // solo enemies out
   for (const e of enemies) scene.remove(e);

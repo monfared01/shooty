@@ -138,6 +138,12 @@ const targets: RenderTargets = {
   envTexture: null,
 };
 
+// Current arena half-width, used to widen the sun's shadow frustum on big maps.
+let arenaHalf = 24;
+export function setArenaHalf(half: number): void {
+  arenaHalf = half;
+}
+
 export function getQuality(): QualityPreset {
   return QUALITY_PRESETS[currentName];
 }
@@ -228,12 +234,13 @@ function applySun(sun: THREE.DirectionalLight, q: QualityPreset): void {
   }
   sun.shadow.normalBias = q.shadowNormalBias;
   const sc = sun.shadow.camera;
-  sc.left = -q.shadowExtent;
-  sc.right = q.shadowExtent;
-  sc.top = q.shadowExtent;
-  sc.bottom = -q.shadowExtent;
+  const extent = Math.max(q.shadowExtent, arenaHalf + 8);
+  sc.left = -extent;
+  sc.right = extent;
+  sc.top = extent;
+  sc.bottom = -extent;
   sc.near = SHADOW_NEAR;
-  sc.far = SHADOW_FAR;
+  sc.far = SHADOW_FAR + arenaHalf * 2;
   sc.updateProjectionMatrix();
 }
 

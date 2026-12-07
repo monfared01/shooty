@@ -1,5 +1,6 @@
 import { game } from '../state';
 import { msgEl, showMenu, registerMenuHooks, buildKitPicker } from './hud';
+import { buildMapPicker } from './map-picker';
 import {
   DEFAULT_MAX_SCORE,
   MAX_PLAYERS,
@@ -18,6 +19,8 @@ import type {
 } from '../net/protocol';
 import { createRoom, joinRoom, listRooms } from '../net/session';
 import { startMultiplayerMatch, leaveMultiplayer } from '../systems/mp-game';
+import { MAPS, DEFAULT_MAP } from '../maps/definitions';
+import { getSelectedMapKey } from '../maps/selection';
 
 // Multiplayer menus, lobby and in-match overlays. All remote strings (player/room names) are
 // written with textContent only, never innerHTML.
@@ -198,6 +201,7 @@ function renderModeScreen(m: NetMode): void {
     field('ROOM NAME', roomIn),
     field('MAX SCORE', scoreIn),
     field('MAX PLAYERS', playersIn),
+    buildMapPicker(),
   );
   const createBtn = el('button', 'mpBtn primary', 'CREATE ROOM');
   createBtn.type = 'submit';
@@ -208,6 +212,7 @@ function renderModeScreen(m: NetMode): void {
       name: roomIn.value.trim().slice(0, 24) || cleanName() + "'s room",
       maxScore: clampInt(scoreIn.value, 5, 200, DEFAULT_MAX_SCORE),
       maxPlayers: clampInt(playersIn.value, 2, MAX_PLAYERS, MAX_PLAYERS),
+      map: getSelectedMapKey() || DEFAULT_MAP,
     };
     void connect(() => createRoom(m, cleanName(), cfg), 'Creating room…');
   });
@@ -326,6 +331,8 @@ function renderRooms(list: HTMLElement, rooms: RoomListing[]): void {
           'mpRoomMeta',
           r.phase.toUpperCase() +
             ' · ' +
+            (MAPS[r.map]?.name ?? r.map) +
+            ' · ' +
             r.players +
             '/' +
             r.maxPlayers +
@@ -400,6 +407,8 @@ function renderLobby(): void {
       'div',
       'mpHint',
       (s.mode === 'lan' ? 'LAN' : 'ONLINE') +
+        ' · ' +
+        (MAPS[l.config.map]?.name ?? l.config.map) +
         ' · first team to ' +
         l.config.maxScore +
         ' kills wins · ' +

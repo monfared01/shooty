@@ -9,6 +9,7 @@ import { spawnEnemies } from '../entities/enemies';
 import { clearImpacts } from '../entities/impacts';
 import { updateHUD, msgEl, showMenu } from '../ui/hud';
 import { resetArmor, cancelArmorUse } from './armor';
+import { applyMap } from '../world/map';
 
 const DEATH_MENU_DELAY = 3; // seconds of watching yourself fall before the menu appears
 let deathTimer = -1; // < 0 when not dying
@@ -40,6 +41,7 @@ export function updateDeathSequence(dt: number): void {
 export function resetGame(): void {
   deathTimer = -1;
   resetDeathCam();
+  applyMap();
   player.pos.set(0, 1.6, 0);
   player.velY = 0;
   player.onGround = true;

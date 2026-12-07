@@ -1,0 +1,85 @@
+import { border } from './geometry';
+import type { PropDef } from './types';
+import type { MapDefinition } from './types';
+
+// Overgrown ruins: broken temple walls, rock outcrops and dense foliage.
+const JUNGLE_WALLS: Wall[] = [
+  ...border(),
+  // ruined temple walls
+  [-10, -10, 8, 1, 0, 3.2],
+  [-10, -10, 1, 8, 0, 3.2],
+  [10, -10, 8, 1, 0, 3.2],
+  [10, -10, 1, 8, 0, 3.2],
+  [10, 10, 8, 1, 0, 3.2],
+  [10, 10, 1, 8, 0, 3.2],
+  [-10, 10, 8, 1, 0, 3.2],
+  [-10, 10, 1, 8, 0, 3.2],
+  // rock outcrops and fallen stone
+  [-4, -15, 4, 3, 0, 2.8],
+  [6, 15, 5, 3, 0, 3.1],
+  [-16, 3, 3, 5, 0, 3.4],
+  [16, -4, 5, 3, 0, 2.9],
+  [-18, -6, 6, 1, 0, 2.2],
+  [18, 6, 6, 1, 0, 2.2],
+  [-6, 18, 1, 6, 0, 2.2],
+  [6, -18, 1, 6, 0, 2.2],
+  [0, -7, 6, 1, 0, 1.8],
+  [0, 7, 6, 1, 0, 1.8],
+];
+
+const JUNGLE_PROPS: PropDef[] = [
+  { kind: 'tree', x: -20, z: -20, scale: 1.25 },
+  { kind: 'tree', x: -15, z: -21, scale: 0.9 },
+  { kind: 'tree', x: -21, z: -12, scale: 1.1 },
+  { kind: 'tree', x: -13, z: -15, scale: 1 },
+  { kind: 'tree', x: 20, z: -20, scale: 1.2 },
+  { kind: 'tree', x: 14, z: -21, scale: 0.95 },
+  { kind: 'tree', x: 21, z: -13, scale: 1.05 },
+  { kind: 'tree', x: 20, z: 20, scale: 1.3 },
+  { kind: 'tree', x: 13, z: 21, scale: 1 },
+  { kind: 'tree', x: -20, z: 20, scale: 1.15 },
+  { kind: 'tree', x: -14, z: 21, scale: 0.85 },
+  { kind: 'tree', x: -21, z: 12, scale: 1.1 },
+  { kind: 'tree', x: 0, z: -21, scale: 1.2 },
+  { kind: 'tree', x: 0, z: 21, scale: 1.1 },
+  { kind: 'tree', x: -21, z: 0, scale: 1.05 },
+  { kind: 'tree', x: 21, z: 0, scale: 1.2 },
+  { kind: 'rock', x: -4, z: -15, y: 2.8, scale: 1.1 },
+  { kind: 'rock', x: 6, z: 15, y: 3.1, scale: 1.2 },
+  { kind: 'rock', x: -16, z: 3, y: 3.4, scale: 1.3 },
+  { kind: 'rock', x: 16, z: -4, y: 2.9, scale: 1.15 },
+  { kind: 'rock', x: -8, z: 5, scale: 0.7 },
+  { kind: 'rock', x: 9, z: -6, scale: 0.6 },
+  { kind: 'rock', x: -2, z: 12, scale: 0.8 },
+  { kind: 'rock', x: 3, z: -11, scale: 0.65 },
+  { kind: 'bush', x: -6, z: -3, scale: 1.2 },
+  { kind: 'bush', x: 7, z: 3, scale: 1.1 },
+  { kind: 'bush', x: -11, z: 7, scale: 1 },
+  { kind: 'bush', x: 12, z: -8, scale: 1.25 },
+  { kind: 'bush', x: 0, z: 2, scale: 0.9 },
+  { kind: 'bush', x: -3, z: 9, scale: 1.2 },
+  { kind: 'bush', x: 4, z: -9, scale: 1 },
+];
+
+
+export const JUNGLE: MapDefinition = {
+id: 'jungle',
+    name: 'JUNGLE',
+    desc: 'Overgrown ruins, dense trees and moss-covered rocks',
+    style: 'jungle',
+    size: 48,
+    walls: JUNGLE_WALLS,
+    slabs: [],
+    ramps: [],
+    pits: [],
+    windows: [],
+    props: JUNGLE_PROPS,
+    theme: {
+      floor: 0x475c35,
+      wall: 0x5b6247,
+      accent: 0x9fd46f,
+      fog: 0x667a55,
+      skyHorizon: 0xa9b98b,
+      skyTop: 0x2c5a72,
+    },
+};

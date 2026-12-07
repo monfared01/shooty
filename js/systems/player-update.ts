@@ -3,7 +3,7 @@ import { camera } from '../core/scene';
 import { player } from '../entities/player';
 import { input } from './input';
 import { collidesWithWall, getGroundHeight } from '../world/collision';
-import { HALF } from '../config/constants';
+import { getMapHalf } from '../world/map';
 import { sounds } from '../audio/sounds';
 import { updateRecoil, getRecoilKick, getViewAngles, timeSinceLastShot } from './recoil';
 import { game } from '../state';
@@ -64,7 +64,7 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   }
 
   // clamp to arena
-  const bound = HALF - 1;
+  const bound = getMapHalf() - 1;
   player.pos.x = Math.max(-bound, Math.min(bound, player.pos.x));
   player.pos.z = Math.max(-bound, Math.min(bound, player.pos.z));
 
@@ -79,8 +79,8 @@ export function updatePlayer(dt: number): PlayerUpdateResult {
   player.velY -= player.gravity * dt;
   player.pos.y += player.velY * dt;
 
-  // ground collision
-  const groundY = getGroundHeight(player.pos.x, player.pos.z) + 1.6;
+  // ground collision (height-aware: basements and upper floors)
+  const groundY = getGroundHeight(player.pos.x, player.pos.z, player.pos.y - 1.6) + 1.6;
   if (player.pos.y <= groundY) {
     if (!player.onGround && player.velY < -3) {
       sounds.land();

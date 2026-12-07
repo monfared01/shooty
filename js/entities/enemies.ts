@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { scene } from '../core/scene';
-import { MAP_SIZE, ENEMY_COUNT, PLATFORM_H, onPlatform, onRamp } from '../config/constants';
+import { ENEMY_COUNT } from '../config/constants';
 import { collidesWithWall } from '../world/collision';
+import { getGroundHeight, getMapSize, inPit, onPlatform, onRamp } from '../world/map';
 import { buildEnemyModel } from '../models/characters/enemy';
 import { player } from './player';
 
@@ -62,13 +63,15 @@ const ATTEMPTS_PER_STEP = 800;
 const MIN_ENEMY_SPACING = 3;
 
 function findSpawnSpot(minDist: number): SpawnSpot | null {
-  const x = (Math.random() - 0.5) * (MAP_SIZE - 6);
-  const z = (Math.random() - 0.5) * (MAP_SIZE - 6);
+  const size = getMapSize();
+  const x = (Math.random() - 0.5) * (size - 6);
+  const z = (Math.random() - 0.5) * (size - 6);
   if (Math.hypot(x - player.pos.x, z - player.pos.z) < minDist) return null;
 
   // Occasionally use the platform top, otherwise ground level.
-  const y = onPlatform(x, z) && Math.random() < 0.5 ? PLATFORM_H : 0;
+  const y = onPlatform(x, z) && Math.random() < 0.5 ? getGroundHeight(x, z, 0) : 0;
   if (y === 0 && onRamp(x, z)) return null;
+  if (inPit(x, z)) return null;
   if (collidesWithWall(x, z, 0.6, y)) return null;
 
   for (const e of enemies) {

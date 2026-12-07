@@ -6,6 +6,7 @@ import { Host } from './host';
 import type { HostConn } from './host';
 import { createPeer, describePeerError, NetError, waitPeerOpen } from './transport';
 import { ROOM_PREFIX } from './protocol';
+import { DEFAULT_MAP, isMapKey } from '../maps/definitions';
 import { findRandomSpawn } from '../world/spawn';
 import type {
   ClientMsg,
@@ -154,6 +155,7 @@ class HostSession implements Session {
       players: l.players.length,
       maxPlayers: l.config.maxPlayers,
       maxScore: l.config.maxScore,
+      map: l.config.map,
       phase: l.phase,
     };
     try {
@@ -272,6 +274,7 @@ export async function listRooms(mode: NetMode): Promise<RoomListing[]> {
         players: Number(o.players) || 0,
         maxPlayers: Number(o.maxPlayers) || 0,
         maxScore: Number(o.maxScore) || 0,
+        map: isMapKey(o.map) ? o.map : DEFAULT_MAP,
         phase,
       });
     }

@@ -35,4 +35,24 @@ const pointLights: THREE.PointLight[] = LAMPS.map(({ mount, dir }: LampFixture) 
   return light;
 });
 
+// Repositions the wall-lamp fixtures and their point lights for the active arena size.
+export function setLampRing(half: number): void {
+  const d = half - 1.05;
+  const ring: [number, number, number, number, number, number][] = [
+    [-d, 2.9, 0, 1, 0, 0],
+    [d, 2.9, 0, -1, 0, 0],
+    [0, 2.9, -d, 0, 0, 1],
+    [0, 2.9, d, 0, 0, -1],
+  ];
+  for (let i = 0; i < LAMPS.length; i++) {
+    const r = ring[i];
+    const lamp = LAMPS[i];
+    const light = pointLights[i];
+    if (!r || !lamp || !light) continue;
+    lamp.mount = [r[0], r[1], r[2]];
+    lamp.dir = [r[3], r[4], r[5]];
+    light.position.set(r[0] + r[3] * 0.5, r[1] + r[4] * 0.5, r[2] + r[5] * 0.5);
+  }
+}
+
 registerRenderTargets({ sun, pointLights });

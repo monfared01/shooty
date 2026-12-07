@@ -12,6 +12,7 @@ import { ExpressPeerServer } from 'peer';
 import { WebSocketServer } from 'ws';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { MAX_PLAYERS, type RoomListing } from '../js/net/protocol';
+import { DEFAULT_MAP, isMapKey } from '../js/maps/definitions';
 
 // Node http/https server, as accepted by ExpressPeerServer (Vite's type is wider).
 type HttpServer = Parameters<typeof ExpressPeerServer>[0];
@@ -44,6 +45,7 @@ function sanitizeListing(code: string, body: unknown): RoomListing | null {
     players: clamp(b.players, 0, MAX_PLAYERS),
     maxPlayers: clamp(b.maxPlayers, 1, MAX_PLAYERS),
     maxScore: clamp(b.maxScore, 1, 1000),
+    map: isMapKey(b.map) ? b.map : DEFAULT_MAP,
     phase: b.phase as RoomListing['phase'],
   };
 }

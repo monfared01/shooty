@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene } from '../core/scene';
-import { LAMPS } from '../core/lighting';
-import { MAP_SIZE, WALL_H, PLATFORM_H, HALF } from '../config/constants';
+import { LAMPS, setLampRing } from '../core/lighting';
+import { WALL_H } from '../config/constants';
 import {
   makeConcreteFloorMaps,
   makePanelWallMaps,
@@ -10,27 +10,29 @@ import {
   makeStainTexture,
   worldUV,
 } from '../utils/textures';
-import { applyQuality } from '../settings/quality';
+import { applyQuality, setArenaHalf } from '../settings/quality';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  MAPS,
+  type MapDefinition,
+  type MapKey,
+  type PitDef,
+  type PropDef,
+  type RampDef,
+  type SlabDef,
+  type Wall,
+} from '../maps/definitions';
+import { getSelectedMapKey } from '../maps/selection';
 
-// Meshes tagged userData.decor are hidden on low/medium (see settings/quality.js).
-const addMesh = (
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material | THREE.Material[],
-  { decor = false, receiveShadow = false }: { decor?: boolean; receiveShadow?: boolean } = {},
-): THREE.Mesh => {
-  const m = new THREE.Mesh(geo, mat);
-  if (decor) m.userData.decor = true;
-  m.receiveShadow = receiveShadow;
-  scene.add(m);
-  return m;
-};
+export type { Wall };
 
 // ---------- materials (procedural, shared) ----------
 
 const floorMat = new THREE.MeshStandardMaterial({
   ...makeConcreteFloorMaps(),
   normalScale: new THREE.Vector2(0.8, 0.8),
+  // Double-sided so the underside reads as the basement ceiling.
+  side: THREE.DoubleSide,
 });
 const wallMat = new THREE.MeshStandardMaterial({
   ...makePanelWallMaps(),
@@ -59,6 +61,33 @@ const lensMat = new THREE.MeshBasicMaterial({ color: 0xffdcaa });
 const ventMat = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.6, metalness: 0.5 });
 const slatMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 1 });
 const cableMat = new THREE.MeshStandardMaterial({ color: 0x121214, roughness: 0.8 });
+
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3523, roughness: 1 });
+const leafMat = new THREE.MeshStandardMaterial({
+  color: 0x2f6b2f,
+  roughness: 1,
+  flatShading: true,
+});
+const leafDarkMat = new THREE.MeshStandardMaterial({
+  color: 0x1f4d24,
+  roughness: 1,
+  flatShading: true,
+});
+const bushMat = new THREE.MeshStandardMaterial({
+  color: 0x3c7a34,
+  roughness: 1,
+  flatShading: true,
+});
+const rockPropMat = new THREE.MeshStandardMaterial({
+  color: 0x6b6b5c,
+  roughness: 1,
+  flatShading: true,
+});
+const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 0.9 });
+const barrierMat = new THREE.MeshStandardMaterial({ color: 0x5c6068, roughness: 0.8 });
+const postMat = new THREE.MeshStandardMaterial({ color: 0x2d3138, roughness: 0.6, metalness: 0.7 });
+const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe0a0 });
+
 const decalMats = [makeStainTexture(3), makeStainTexture(7)].map(
   (map) =>
     new THREE.MeshStandardMaterial({
@@ -71,184 +100,642 @@ const decalMats = [makeStainTexture(3), makeStainTexture(7)].map(
     }),
 );
 
-// ---------- ground ----------
+const glassMat = new THREE.MeshStandardMaterial({
+  color: 0x9fd4e8,
+  roughness: 0.12,
+  metalness: 0.35,
+  transparent: true,
+  opacity: 0.32,
+  depthWrite: false,
+  emissive: 0x223a4a,
+  emissiveIntensity: 0.35,
+});
 
-// Floor 0 (ground). 48 m concrete slab, tile 6 m.
-const groundFloor = new THREE.Mesh(
-  worldUV(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), 6),
-  floorMat,
-);
-groundFloor.rotation.x = -Math.PI / 2;
-groundFloor.receiveShadow = true;
-scene.add(groundFloor);
-
-// Dark ground beyond the arena so the open-sky horizon reads correctly.
-const outside = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), outsideMat);
-outside.rotation.x = -Math.PI / 2;
-outside.position.y = -0.02;
-outside.receiveShadow = true;
-scene.add(outside);
-
-// ---------- elevated platform (second floor) ----------
-
-// Tile per face order: px, nx, py, ny, pz, nz. Top (py) is diamond plate at 1 m, sides are concrete at 3 m.
-export const platform = new THREE.Mesh(
-  worldUV(new THREE.BoxGeometry(16, PLATFORM_H, 16), [3, 3, 1, 3, 3, 3]),
-  [wallMat, wallMat, steelMat, wallMat, wallMat, wallMat],
-);
-platform.position.set(12, PLATFORM_H / 2, -12);
-platform.castShadow = true;
-platform.receiveShadow = true;
-scene.add(platform);
-
-// ---------- ramp up to platform ----------
-
-// Lateral edges (pz/nz faces, index 4/5) get hazard stripes.
-const ramp = new THREE.Mesh(worldUV(new THREE.BoxGeometry(4, 0.4, 10), [3, 3, 1, 3, 1, 1]), [
-  wallMat,
-  wallMat,
-  steelMat,
-  wallMat,
-  hazardMat,
-  hazardMat,
-]);
-ramp.position.set(4, PLATFORM_H * 0.5 - 0.1, -12);
-ramp.rotation.z = Math.atan2(PLATFORM_H, 8);
-ramp.castShadow = true;
-ramp.receiveShadow = true;
-scene.add(ramp);
-
-// ---------- walls (collision data, do not change) ----------
-
-// [x, z, width, depth] footprint of a collision wall (world units)
-export type Wall = [number, number, number, number];
-
-export const walls: Wall[] = [];
-
-// Outer border
-walls.push([0, -HALF + 0.5, MAP_SIZE, 1]);
-walls.push([0, HALF - 0.5, MAP_SIZE, 1]);
-walls.push([-HALF + 0.5, 0, 1, MAP_SIZE]);
-walls.push([HALF - 0.5, 0, 1, MAP_SIZE]);
-
-// Interior obstacles
-const interior: Wall[] = [
-  [-8, -8, 1, 8],
-  [-8, -8, 8, 1],
-  [8, -8, 1, 8],
-  [8, -8, 8, 1],
-  [8, 8, 1, 8],
-  [8, 8, 8, 1],
-  [-8, 8, 1, 8],
-  [-8, 8, 8, 1],
-  [0, -14, 8, 1],
-  [0, 14, 8, 1],
-  [-14, 0, 1, 8],
-  [14, 0, 1, 8],
-  [-4, 0, 1, 4],
-  [4, 0, 1, 4],
-  [0, -4, 4, 1],
-  [0, 4, 4, 1],
-  [-18, -16, 4, 1],
-  [-18, -16, 1, 4],
-  [18, -16, 4, 1],
-  [18, -16, 1, 4],
-  [-18, 16, 4, 1],
-  [-18, 16, 1, 4],
-  [18, 16, 4, 1],
-  [18, 16, 1, 4],
-  [12, -3, 6, 1],
-  [-14, 10, 1, 5],
-];
-for (const w of interior) walls.push(w);
-
-// Wall meshes are plain boxes so the raycasters stay cheap. They stay separate
-// because shooting.js and enemyAI.js hit-test against wallGroup.children by identity.
+// Persistent groups: applyMap() clears and rebuilds their children in place, so
+// references imported elsewhere (walls, mapColliders) stay valid across maps.
+const floorGroup = new THREE.Group();
+const platformGroup = new THREE.Group();
 export const wallGroup = new THREE.Group();
-for (const [x, z, w, d] of walls) {
-  const mesh = new THREE.Mesh(worldUV(new THREE.BoxGeometry(w, WALL_H + 4, d), 3), wallMat);
-  mesh.position.set(x, (WALL_H + 4) / 2, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  wallGroup.add(mesh);
+const decorGroup = new THREE.Group();
+scene.add(floorGroup, platformGroup, wallGroup, decorGroup);
+
+// Collision data for the active map. wallGroup.children + platform meshes + ramps.
+export const walls: Wall[] = [];
+export const mapColliders: THREE.Object3D[] = [];
+
+interface PropBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  y0: number;
+  y1: number;
 }
-scene.add(wallGroup);
+interface PropCylinder {
+  x: number;
+  z: number;
+  radius: number;
+  y0: number;
+  y1: number;
+}
+const propBoxes: PropBox[] = [];
+const propCylinders: PropCylinder[] = [];
 
-// ---------- decorative details (no collision, not in wallGroup, bullets pass through) ----------
+let activeMap: MapDefinition = MAPS[getSelectedMapKey()] ?? MAPS.foundry;
 
-const INNER = HALF - 1; // inner face of the outer border walls
+export function getMapSize(): number {
+  return activeMap.size;
+}
 
-// Baseboard trim along the base of every wall, on both faces. Merged into one mesh.
-{
-  const TRIM_H = 0.14,
-    TRIM_T = 0.03;
-  const geos: THREE.BoxGeometry[] = [];
-  for (const [x, z, w, d] of walls) {
-    const horizontal = w >= d;
-    for (const s of [-1, 1]) {
-      if (horizontal) {
-        const zz = z + s * (d / 2 + TRIM_T / 2);
-        if (Math.abs(zz) < HALF - 0.1)
-          geos.push(new THREE.BoxGeometry(w, TRIM_H, TRIM_T).translate(x, TRIM_H / 2, zz));
-      } else {
-        const xx = x + s * (w / 2 + TRIM_T / 2);
-        if (Math.abs(xx) < HALF - 0.1)
-          geos.push(new THREE.BoxGeometry(TRIM_T, TRIM_H, d).translate(xx, TRIM_H / 2, z));
+export function getMapHalf(): number {
+  return activeMap.size / 2;
+}
+
+export function getActiveMap(): MapDefinition {
+  return activeMap;
+}
+
+export function getMapDefinition(key: MapKey): MapDefinition {
+  return MAPS[key] ?? MAPS.foundry;
+}
+
+// ---------- layout queries (used by collision, spawning, AI) ----------
+
+function inSlab(s: SlabDef, x: number, z: number): boolean {
+  return (
+    x > s.x - s.width / 2 &&
+    x < s.x + s.width / 2 &&
+    z > s.z - s.depth / 2 &&
+    z < s.z + s.depth / 2
+  );
+}
+
+function inRamp(r: RampDef, x: number, z: number): boolean {
+  return x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ;
+}
+
+function inPitRect(p: PitDef, x: number, z: number): boolean {
+  return x > p.minX && x < p.maxX && z > p.minZ && z < p.maxZ;
+}
+
+function rampHeight(r: RampDef, x: number, z: number): number {
+  const t =
+    r.axis === 'x'
+      ? (x - r.minX) / (r.maxX - r.minX)
+      : (z - r.minZ) / (r.maxZ - r.minZ);
+  return r.yMin + (r.yMax - r.yMin) * Math.max(0, Math.min(1, t));
+}
+
+export function onPlatform(x: number, z: number): boolean {
+  return activeMap.slabs.some((s) => s.top > 0.5 && inSlab(s, x, z));
+}
+
+export function onRamp(x: number, z: number): boolean {
+  return activeMap.ramps.some((r) => inRamp(r, x, z));
+}
+
+export function inPit(x: number, z: number): boolean {
+  return activeMap.pits.some((p) => inPitRect(p, x, z));
+}
+
+// True when a solid slab blocks a body whose feet are at `y`.
+export function collidesWithPlatform(x: number, z: number, y: number): boolean {
+  const head = y + 1.8;
+  for (const s of activeMap.slabs) {
+    if (!inSlab(s, x, z)) continue;
+    if (y >= s.top - 0.3) continue; // standing on / stepping onto the top
+    if (head <= s.base) continue; // walking underneath it
+    return true;
+  }
+  return false;
+}
+
+// Stairs/ramps are solid wedges: you can walk up the surface, not through the side.
+export function collidesWithStairs(x: number, z: number, radius: number, y: number): boolean {
+  const head = y + 1.8;
+  for (const r of activeMap.ramps) {
+    if (x < r.minX - radius || x > r.maxX + radius || z < r.minZ - radius || z > r.maxZ + radius) {
+      continue;
+    }
+    const surface = rampHeight(r, x, z);
+    const base = Math.min(r.yMin, r.yMax) - 0.2;
+    if (y >= surface - 0.35 || head <= base) continue;
+    return true;
+  }
+  return false;
+}
+
+// Crates and barriers are solid props; other scenery is decorative.
+export function collidesWithProp(x: number, z: number, radius: number, y: number): boolean {
+  const head = y + 1.8;
+  for (const b of propBoxes) {
+    // Standing on top of the prop is allowed (and supported by getGroundHeight).
+    if (y >= b.y1 - 0.3 || head <= b.y0) continue;
+    if (
+      x > b.minX - radius &&
+      x < b.maxX + radius &&
+      z > b.minZ - radius &&
+      z < b.maxZ + radius
+    )
+      return true;
+  }
+  for (const c of propCylinders) {
+    if (y >= c.y1 - 0.3 || head <= c.y0) continue;
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const rr = c.radius + radius;
+    if (dx * dx + dz * dz < rr * rr) return true;
+  }
+  return false;
+}
+
+// Highest walkable surface at (x, z) that is reachable from feet height `yRef`.
+export function getGroundHeight(x: number, z: number, yRef: number = 0): number {
+  // The default street surface only exists above ground; below it, the basement
+  // floor slabs are the walkable surface instead.
+  let best = inPit(x, z) || yRef < -0.5 ? -Infinity : 0;
+  const reach = yRef + 0.6;
+  for (const s of activeMap.slabs) {
+    if (s.top <= reach && s.top > best && inSlab(s, x, z)) best = s.top;
+  }
+  for (const b of propBoxes) {
+    if (b.y1 <= reach && b.y1 > best && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) {
+      best = b.y1;
+    }
+  }
+  for (const c of propCylinders) {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    if (c.y1 <= reach && c.y1 > best && dx * dx + dz * dz <= c.radius * c.radius) {
+      best = c.y1;
+    }
+  }
+  for (const r of activeMap.ramps) {
+    if (!inRamp(r, x, z)) continue;
+    const h = rampHeight(r, x, z);
+    if (h <= reach && h > best) best = h;
+  }
+  return best === -Infinity ? 0 : best;
+}
+
+// ---------- builders ----------
+
+function addMesh(
+  target: THREE.Group,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material | THREE.Material[],
+  { decor = false, receiveShadow = false }: { decor?: boolean; receiveShadow?: boolean } = {},
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  if (decor) m.userData.decor = true;
+  m.receiveShadow = receiveShadow;
+  target.add(m);
+  return m;
+}
+
+function clearGroup(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    child.traverse((o: THREE.Object3D) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry.dispose();
+    });
+  }
+}
+
+interface Rect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function subtractRect(rect: Rect, pit: PitDef): Rect[] {
+  const ix0 = Math.max(rect.minX, pit.minX);
+  const ix1 = Math.min(rect.maxX, pit.maxX);
+  const iz0 = Math.max(rect.minZ, pit.minZ);
+  const iz1 = Math.min(rect.maxZ, pit.maxZ);
+  if (ix0 >= ix1 || iz0 >= iz1) return [rect];
+  const out: Rect[] = [];
+  if (pit.minX > rect.minX)
+    out.push({ minX: rect.minX, maxX: Math.min(pit.minX, rect.maxX), minZ: rect.minZ, maxZ: rect.maxZ });
+  if (pit.maxX < rect.maxX)
+    out.push({ minX: Math.max(pit.maxX, rect.minX), maxX: rect.maxX, minZ: rect.minZ, maxZ: rect.maxZ });
+  if (pit.minZ > rect.minZ)
+    out.push({ minX: ix0, maxX: ix1, minZ: rect.minZ, maxZ: Math.min(pit.minZ, rect.maxZ) });
+  if (pit.maxZ < rect.maxZ)
+    out.push({ minX: ix0, maxX: ix1, minZ: Math.max(pit.maxZ, rect.minZ), maxZ: rect.maxZ });
+  return out;
+}
+
+function groundRects(): Rect[] {
+  const half = getMapHalf();
+  let rects: Rect[] = [{ minX: -half, maxX: half, minZ: -half, maxZ: half }];
+  for (const pit of activeMap.pits) rects = rects.flatMap((r) => subtractRect(r, pit));
+  return rects;
+}
+
+function buildFloor(): void {
+  const tile = 6;
+  const half = getMapHalf();
+  for (const r of groundRects()) {
+    const w = r.maxX - r.minX;
+    const d = r.maxZ - r.minZ;
+    if (w <= 0 || d <= 0) continue;
+    const geo = worldUV(new THREE.PlaneGeometry(w, d), tile);
+    // Keep the texture continuous across the rectangles cut around pits.
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, uv.getX(i) + r.minX / tile, uv.getY(i) + (half - r.maxZ) / tile);
+    uv.needsUpdate = true;
+    const ground = new THREE.Mesh(geo, floorMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set((r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2);
+    ground.receiveShadow = true;
+    floorGroup.add(ground);
+  }
+
+  // Dark ground beyond the arena so the open-sky horizon reads correctly.
+  const outside = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), outsideMat);
+  outside.rotation.x = -Math.PI / 2;
+  outside.position.y = activeMap.pits.length > 0 ? -6 : -0.02;
+  outside.receiveShadow = true;
+  floorGroup.add(outside);
+}
+
+function buildPlatforms(): void {
+  for (const s of activeMap.slabs) {
+    const thickness = s.top - s.base;
+    const mesh = new THREE.Mesh(
+      worldUV(new THREE.BoxGeometry(s.width, thickness, s.depth), [3, 3, 1, 3, 3, 3]),
+      [wallMat, wallMat, steelMat, wallMat, wallMat, wallMat],
+    );
+    mesh.position.set(s.x, (s.base + s.top) / 2, s.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    platformGroup.add(mesh);
+    mapColliders.push(mesh);
+  }
+
+  for (const r of activeMap.ramps) {
+    const alongX = r.axis === 'x';
+    const spanX = r.maxX - r.minX;
+    const spanZ = r.maxZ - r.minZ;
+    const length = alongX ? spanX : spanZ;
+    const cross = alongX ? spanZ : spanX;
+
+    if (r.steps) {
+      // Solid stepped staircase, descending toward the low end.
+      const rise = Math.abs(r.yMax - r.yMin);
+      const count = Math.max(4, Math.ceil(rise / 0.2));
+      const seg = length / count;
+      const base = Math.min(r.yMin, r.yMax) - 0.15;
+      for (let i = 0; i < count; i++) {
+        const t = (i + 1) / count;
+        const top = r.yMin + (r.yMax - r.yMin) * t;
+        const h = top - base;
+        const mesh = new THREE.Mesh(
+          worldUV(
+            alongX
+              ? new THREE.BoxGeometry(seg, h, cross)
+              : new THREE.BoxGeometry(cross, h, seg),
+            [3, 3, 1, 3, 1, 1],
+          ),
+          [wallMat, wallMat, steelMat, wallMat, hazardMat, hazardMat],
+        );
+        mesh.position.set(
+          alongX ? r.minX + seg * (i + 0.5) : (r.minX + r.maxX) / 2,
+          base + h / 2,
+          alongX ? (r.minZ + r.maxZ) / 2 : r.minZ + seg * (i + 0.5),
+        );
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        platformGroup.add(mesh);
+        mapColliders.push(mesh);
+      }
+      continue;
+    }
+
+    const thickness = 0.4;
+    const mesh = new THREE.Mesh(
+      worldUV(
+        alongX
+          ? new THREE.BoxGeometry(length, thickness, cross)
+          : new THREE.BoxGeometry(cross, thickness, length),
+        [3, 3, 1, 3, 1, 1],
+      ),
+      [wallMat, wallMat, steelMat, wallMat, hazardMat, hazardMat],
+    );
+    const angle = Math.atan2(Math.abs(r.yMax - r.yMin), length);
+    const midY = (r.yMin + r.yMax) / 2;
+    mesh.position.set(
+      (r.minX + r.maxX) / 2,
+      midY - (Math.cos(angle) * thickness) / 2,
+      (r.minZ + r.maxZ) / 2,
+    );
+    if (alongX) mesh.rotation.z = r.yMax >= r.yMin ? angle : -angle;
+    else mesh.rotation.x = r.yMax >= r.yMin ? -angle : angle;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    platformGroup.add(mesh);
+    mapColliders.push(mesh);
+  }
+}
+
+function buildWalls(): void {
+  for (const [x, z, w, d, y0 = 0, y1 = WALL_H + 4] of walls) {
+    const h = y1 - y0;
+    if (h <= 0) continue;
+    const mesh = new THREE.Mesh(worldUV(new THREE.BoxGeometry(w, h, d), 3), wallMat);
+    mesh.position.set(x, (y0 + y1) / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    wallGroup.add(mesh);
+    mapColliders.push(mesh);
+  }
+}
+
+function buildWindows(): void {
+  for (const w of activeMap.windows) {
+    const pane = new THREE.Mesh(
+      w.axis === 'x'
+        ? new THREE.BoxGeometry(w.length, w.height, 0.05)
+        : new THREE.BoxGeometry(0.05, w.height, w.length),
+      glassMat,
+    );
+    pane.position.set(w.x, w.y, w.z);
+    decorGroup.add(pane);
+    // window frames
+    const frame = new THREE.Mesh(
+      w.axis === 'x'
+        ? new THREE.BoxGeometry(w.length + 0.12, 0.08, 0.12)
+        : new THREE.BoxGeometry(0.12, 0.08, w.length + 0.12),
+      trimMat,
+    );
+    frame.position.set(w.x, w.y + w.height / 2, w.z);
+    decorGroup.add(frame);
+    const sill = frame.clone();
+    sill.position.y = w.y - w.height / 2;
+    decorGroup.add(sill);
+  }
+}
+
+// ---------- props / scenery ----------
+
+function addProp(p: PropDef): void {
+  const s = p.scale ?? 1;
+  const root = new THREE.Group();
+  root.position.set(p.x, p.y ?? 0, p.z);
+  root.rotation.y = p.rot ?? 0;
+  root.scale.setScalar(s);
+
+  switch (p.kind) {
+    case 'tree': {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.8, 7), trunkMat);
+      trunk.position.y = 1.4;
+      root.add(trunk);
+      mapColliders.push(trunk);
+      const crowns: [number, number, number, number][] = [
+        [0, 3.2, 0, 1.25],
+        [-0.7, 2.8, 0.3, 0.9],
+        [0.6, 2.9, -0.35, 0.85],
+      ];
+      for (const [x, y, z, r] of crowns) {
+        const leaf = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(r, 0),
+          r > 1 ? leafMat : leafDarkMat,
+        );
+        leaf.position.set(x, y, z);
+        root.add(leaf);
+        mapColliders.push(leaf);
+      }
+      const baseY = p.y ?? 0;
+      propCylinders.push({
+        x: p.x,
+        z: p.z,
+        radius: 0.35 * s,
+        y0: baseY,
+        y1: baseY + 2.8 * s,
+      });
+      break;
+    }
+    case 'rock': {
+      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 0), rockPropMat);
+      rock.scale.set(1.25, 0.75, 1.05);
+      rock.position.y = 0.55;
+      root.add(rock);
+      mapColliders.push(rock);
+      const baseY = p.y ?? 0;
+      propCylinders.push({
+        x: p.x,
+        z: p.z,
+        radius: 1.0 * s,
+        y0: baseY,
+        y1: baseY + 1.05 * s,
+      });
+      break;
+    }
+    case 'bush': {
+      const b1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), bushMat);
+      b1.scale.set(1.3, 0.8, 1.1);
+      b1.position.y = 0.35;
+      const b2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 0), leafMat);
+      b2.position.set(0.45, 0.5, 0.2);
+      root.add(b1, b2);
+      mapColliders.push(b1, b2);
+      const baseY = p.y ?? 0;
+      propCylinders.push({
+        x: p.x,
+        z: p.z,
+        radius: 0.62 * s,
+        y0: baseY,
+        y1: baseY + 0.85 * s,
+      });
+      break;
+    }
+    case 'crate': {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), crateMat);
+      box.position.y = 0.5;
+      box.castShadow = true;
+      root.add(box);
+      mapColliders.push(box);
+      const baseY = p.y ?? 0;
+      const half = 0.5 * s;
+      propBoxes.push({
+        minX: p.x - half,
+        maxX: p.x + half,
+        minZ: p.z - half,
+        maxZ: p.z + half,
+        y0: baseY,
+        y1: baseY + s,
+      });
+      break;
+    }
+    case 'barrier': {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1, 0.45), barrierMat);
+      bar.position.y = 0.5;
+      bar.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 0.5), hazardMat);
+      stripe.position.y = 0.78;
+      root.add(bar, stripe);
+      mapColliders.push(bar);
+      const baseY = p.y ?? 0;
+      const rot = p.rot ?? 0;
+      const hw = 1.1 * s;
+      const hd = 0.225 * s;
+      const ex = hw * Math.abs(Math.cos(rot)) + hd * Math.abs(Math.sin(rot));
+      const ez = hw * Math.abs(Math.sin(rot)) + hd * Math.abs(Math.cos(rot));
+      propBoxes.push({
+        minX: p.x - ex,
+        maxX: p.x + ex,
+        minZ: p.z - ez,
+        maxZ: p.z + ez,
+        y0: baseY,
+        y1: baseY + s,
+      });
+      break;
+    }
+    case 'streetlight': {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.4, 8), postMat);
+      pole.position.y = 2.2;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 0.1), postMat);
+      arm.position.set(0.45, 4.3, 0);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.3), lampGlowMat);
+      lamp.position.set(0.9, 4.2, 0);
+      root.add(pole, arm, lamp);
+      mapColliders.push(pole, arm, lamp);
+      const baseY = p.y ?? 0;
+      propCylinders.push({
+        x: p.x,
+        z: p.z,
+        radius: 0.2 * s,
+        y0: baseY,
+        y1: baseY + 4.4 * s,
+      });
+      break;
+    }
+  }
+
+  decorGroup.add(root);
+}
+
+function buildProps(): void {
+  for (const p of activeMap.props) addProp(p);
+}
+
+// ---------- decorative details (no collision, bullets pass through) ----------
+
+function buildDecor(): void {
+  const half = getMapHalf();
+  const INNER = half - 1; // inner face of the outer border walls
+  const style = activeMap.style;
+
+  if (style !== 'jungle') {
+    // Baseboard trim along the base of every wall, on both faces. Merged into one mesh.
+    const TRIM_H = 0.14,
+      TRIM_T = 0.03;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const [x, z, w, d, y0 = 0] of walls) {
+      if (y0 > 0.2) continue;
+      const horizontal = w >= d;
+      for (const s of [-1, 1]) {
+        if (horizontal) {
+          const zz = z + s * (d / 2 + TRIM_T / 2);
+          if (Math.abs(zz) < half - 0.1)
+            geos.push(new THREE.BoxGeometry(w, TRIM_H, TRIM_T).translate(x, TRIM_H / 2, zz));
+        } else {
+          const xx = x + s * (w / 2 + TRIM_T / 2);
+          if (Math.abs(xx) < half - 0.1)
+            geos.push(new THREE.BoxGeometry(TRIM_T, TRIM_H, d).translate(xx, TRIM_H / 2, z));
+        }
       }
     }
+    if (geos.length > 0) addMesh(decorGroup, mergeGeometries(geos), trimMat, { receiveShadow: true });
   }
-  addMesh(mergeGeometries(geos), trimMat, { receiveShadow: true });
-}
 
-// Pipe runs along the four outer walls, with brackets. Merged by material. Decor.
-{
-  const greyGeos: THREE.BufferGeometry[] = [],
-    rustGeos: THREE.BufferGeometry[] = [],
-    bracketGeos: THREE.BufferGeometry[] = [];
-  const span = 2 * INNER;
-  const greyR = 0.07,
-    greyY = 3.5,
-    greyIn = 0.13;
-  const rustR = 0.04,
-    rustY = 3.8,
-    rustIn = 0.1;
-  const runs = [
-    { axis: 'z', c: -INNER + greyIn }, // west
-    { axis: 'z', c: INNER - greyIn }, // east
-    { axis: 'x', c: -INNER + greyIn }, // north
-    { axis: 'x', c: INNER - greyIn }, // south
-  ];
-  for (const { axis, c } of runs) {
-    const along = axis === 'z';
-    // grey pipe
-    const g = new THREE.CylinderGeometry(greyR, greyR, span, 10);
-    g.rotateX(along ? Math.PI / 2 : 0).rotateZ(along ? 0 : Math.PI / 2);
-    greyGeos.push(
-      g.translate(...((along ? [c, greyY, 0] : [0, greyY, c]) as [number, number, number])),
-    );
-    // rust pipe, slightly inboard and higher
-    const r = new THREE.CylinderGeometry(rustR, rustR, span, 8);
-    r.rotateX(along ? Math.PI / 2 : 0).rotateZ(along ? 0 : Math.PI / 2);
-    const rc = c + (c < 0 ? greyIn - rustIn : -(greyIn - rustIn));
-    rustGeos.push(
-      r.translate(...((along ? [rc, rustY, 0] : [0, rustY, rc]) as [number, number, number])),
-    );
-    // brackets
-    for (let t = -INNER + 2; t <= INNER - 2; t += 6) {
-      const b = along
-        ? new THREE.BoxGeometry(0.08, 0.3, 0.08).translate(c, greyY - 0.1, t)
-        : new THREE.BoxGeometry(0.08, 0.3, 0.08).translate(t, greyY - 0.1, c);
-      bracketGeos.push(b);
+  if (style === 'factory') {
+    // Pipe runs along the four outer walls, with brackets. Merged by material. Decor.
+    const greyGeos: THREE.BufferGeometry[] = [],
+      rustGeos: THREE.BufferGeometry[] = [],
+      bracketGeos: THREE.BufferGeometry[] = [];
+    const span = 2 * INNER;
+    const greyR = 0.07,
+      greyY = 3.5,
+      greyIn = 0.13;
+    const rustR = 0.04,
+      rustY = 3.8,
+      rustIn = 0.1;
+    const runs = [
+      { axis: 'z', c: -INNER + greyIn }, // west
+      { axis: 'z', c: INNER - greyIn }, // east
+      { axis: 'x', c: -INNER + greyIn }, // north
+      { axis: 'x', c: INNER - greyIn }, // south
+    ];
+    for (const { axis, c } of runs) {
+      const along = axis === 'z';
+      const g = new THREE.CylinderGeometry(greyR, greyR, span, 10);
+      g.rotateX(along ? Math.PI / 2 : 0).rotateZ(along ? 0 : Math.PI / 2);
+      greyGeos.push(
+        g.translate(...((along ? [c, greyY, 0] : [0, greyY, c]) as [number, number, number])),
+      );
+      const r = new THREE.CylinderGeometry(rustR, rustR, span, 8);
+      r.rotateX(along ? Math.PI / 2 : 0).rotateZ(along ? 0 : Math.PI / 2);
+      const rc = c + (c < 0 ? greyIn - rustIn : -(greyIn - rustIn));
+      rustGeos.push(
+        r.translate(...((along ? [rc, rustY, 0] : [0, rustY, rc]) as [number, number, number])),
+      );
+      for (let t = -INNER + 2; t <= INNER - 2; t += 6) {
+        const b = along
+          ? new THREE.BoxGeometry(0.08, 0.3, 0.08).translate(c, greyY - 0.1, t)
+          : new THREE.BoxGeometry(0.08, 0.3, 0.08).translate(t, greyY - 0.1, c);
+        bracketGeos.push(b);
+      }
     }
-  }
-  addMesh(mergeGeometries(greyGeos), pipeMat, { decor: true, receiveShadow: true });
-  addMesh(mergeGeometries(rustGeos), rustMat, { decor: true, receiveShadow: true });
-  addMesh(mergeGeometries(bracketGeos), pipeMat, { decor: true, receiveShadow: true });
-}
+    addMesh(decorGroup, mergeGeometries(greyGeos), pipeMat, { decor: true, receiveShadow: true });
+    addMesh(decorGroup, mergeGeometries(rustGeos), rustMat, { decor: true, receiveShadow: true });
+    addMesh(decorGroup, mergeGeometries(bracketGeos), pipeMat, {
+      decor: true,
+      receiveShadow: true,
+    });
 
-// Wall lamps: housing plus emissive lens, one merged mesh each. Matching PointLights are in lighting.js.
-// Not decor: the lamps are part of the lit look on every quality level.
-{
+    // Wall vents: a frame with a dark grille, merged into two meshes. Decor.
+    const frameGeos: THREE.BufferGeometry[] = [],
+      grilleGeos: THREE.BufferGeometry[] = [];
+    const vents: [number, number, number, number, number][] = [
+      [-22.95, 1.4, -12, 1, 0],
+      [22.95, 1.4, 12, -1, 0],
+      [-12, 1.4, -22.95, 0, 1],
+      [12, 1.4, 22.95, 0, -1],
+    ];
+    for (const [x, y, z, dx, dz] of vents) {
+      const xAxis = dx !== 0;
+      frameGeos.push(
+        (xAxis
+          ? new THREE.BoxGeometry(0.05, 0.5, 0.7)
+          : new THREE.BoxGeometry(0.7, 0.5, 0.05)
+        ).translate(x + dx * 0.025, y, z + dz * 0.025),
+      );
+      grilleGeos.push(
+        (xAxis
+          ? new THREE.BoxGeometry(0.02, 0.4, 0.56)
+          : new THREE.BoxGeometry(0.56, 0.4, 0.02)
+        ).translate(x + dx * 0.05, y, z + dz * 0.05),
+      );
+    }
+    addMesh(decorGroup, mergeGeometries(frameGeos), ventMat, { decor: true });
+    addMesh(decorGroup, mergeGeometries(grilleGeos), slatMat, { decor: true });
+
+    // Floor cable runs along the west and south walls. Merged. Decor.
+    const a = new THREE.CylinderGeometry(0.025, 0.025, 44, 6)
+      .rotateX(Math.PI / 2)
+      .translate(-22.6, 0.025, 0);
+    const b = new THREE.CylinderGeometry(0.025, 0.025, 44, 6)
+      .rotateZ(Math.PI / 2)
+      .translate(0, 0.025, 22.6);
+    addMesh(decorGroup, mergeGeometries([a, b]), cableMat, { decor: true, receiveShadow: true });
+  }
+
+  // Wall lamps: not decor, part of the lit look on every quality level.
   const housingGeos: THREE.BufferGeometry[] = [],
     lensGeos: THREE.BufferGeometry[] = [];
   for (const { mount, dir } of LAMPS) {
@@ -266,71 +753,81 @@ const INNER = HALF - 1; // inner face of the outer border walls
       ).translate(mount[0] + dir[0] * 0.05, mount[1], mount[2] + dir[2] * 0.05),
     );
   }
-  addMesh(mergeGeometries(housingGeos), housingMat);
-  addMesh(mergeGeometries(lensGeos), lensMat);
-}
+  addMesh(decorGroup, mergeGeometries(housingGeos), housingMat);
+  addMesh(decorGroup, mergeGeometries(lensGeos), lensMat);
 
-// Wall vents: a frame with a dark grille, merged into two meshes. Decor.
-{
-  const frameGeos: THREE.BufferGeometry[] = [],
-    grilleGeos: THREE.BufferGeometry[] = [];
-  const vents: [number, number, number, number, number][] = [
-    [-22.95, 1.4, -12, 1, 0],
-    [22.95, 1.4, 12, -1, 0],
-    [-12, 1.4, -22.95, 0, 1],
-    [12, 1.4, 22.95, 0, -1],
-  ];
-  for (const [x, y, z, dx, dz] of vents) {
-    const xAxis = dx !== 0;
-    frameGeos.push(
-      (xAxis
-        ? new THREE.BoxGeometry(0.05, 0.5, 0.7)
-        : new THREE.BoxGeometry(0.7, 0.5, 0.05)
-      ).translate(x + dx * 0.025, y, z + dz * 0.025),
-    );
-    grilleGeos.push(
-      (xAxis
-        ? new THREE.BoxGeometry(0.02, 0.4, 0.56)
-        : new THREE.BoxGeometry(0.56, 0.4, 0.02)
-      ).translate(x + dx * 0.05, y, z + dz * 0.05),
+  // Stains only on hard surfaces (factory floor / city concrete).
+  if (style !== 'jungle') {
+    const spots: [number, number, number][] = [
+      [-16, -4, 3.2],
+      [-4, 10, 2.6],
+      [10, 6, 3.4],
+      [-6, -18, 2.2],
+      [16, 2, 2.8],
+      [-18, 6, 2.4],
+    ];
+    const geosPerMat: THREE.BufferGeometry[][] = decalMats.map((): THREE.BufferGeometry[] => []);
+    spots.forEach(([x, z, size]: [number, number, number], i: number) => {
+      const geo = new THREE.PlaneGeometry(size, size)
+        .rotateX(-Math.PI / 2)
+        .rotateY(i * 1.7)
+        .translate(x, 0.004, z);
+      geosPerMat[i % decalMats.length]!.push(geo);
+    });
+    decalMats.forEach((mat, k) =>
+      addMesh(decorGroup, mergeGeometries(geosPerMat[k]!), mat, { decor: true }),
     );
   }
-  addMesh(mergeGeometries(frameGeos), ventMat, { decor: true });
-  addMesh(mergeGeometries(grilleGeos), slatMat, { decor: true });
 }
 
-// Floor cable runs along the west and south walls. Merged. Decor.
-{
-  const a = new THREE.CylinderGeometry(0.025, 0.025, 44, 6)
-    .rotateX(Math.PI / 2)
-    .translate(-22.6, 0.025, 0);
-  const b = new THREE.CylinderGeometry(0.025, 0.025, 44, 6)
-    .rotateZ(Math.PI / 2)
-    .translate(0, 0.025, 22.6);
-  addMesh(mergeGeometries([a, b]), cableMat, { decor: true, receiveShadow: true });
-}
+// ---------- sky / atmosphere ----------
 
-// Oil and water stains on the floor (flat decals), merged into one mesh per stain texture. Decor.
-{
-  const spots: [number, number, number][] = [
-    [-16, -4, 3.2],
-    [-4, 10, 2.6],
-    [10, 6, 3.4],
-    [-6, -18, 2.2],
-    [16, 2, 2.8],
-    [-18, 6, 2.4],
-  ];
-  const geosPerMat: THREE.BufferGeometry[][] = decalMats.map((): THREE.BufferGeometry[] => []);
-  spots.forEach(([x, z, size]: [number, number, number], i: number) => {
-    // same transform as a mesh at (x, 0.004, z) with rotation.y = i * 1.7
-    const geo = new THREE.PlaneGeometry(size, size)
-      .rotateX(-Math.PI / 2)
-      .rotateY(i * 1.7)
-      .translate(x, 0.004, z);
-    geosPerMat[i % decalMats.length]!.push(geo);
+function applyAtmosphere(): void {
+  const t = activeMap.theme;
+  scene.fog?.color.setHex(t.fog);
+  scene.traverse((o: THREE.Object3D) => {
+    const mesh = o as THREE.Mesh;
+    const mat = mesh.material as THREE.ShaderMaterial | undefined;
+    if (!mat || !mat.isShaderMaterial) return;
+    const u = mat.uniforms as Record<string, { value: THREE.Color }> | undefined;
+    if (!u?.['uHorizon'] || !u['uZenith']) return;
+    u['uHorizon'].value.setHex(t.skyHorizon);
+    u['uZenith'].value.setHex(t.skyTop);
   });
-  decalMats.forEach((mat, k) => addMesh(mergeGeometries(geosPerMat[k]!), mat, { decor: true }));
 }
 
-// Preset-dependent visibility, anisotropy and shadow setup for everything built above.
-applyQuality();
+// Build (or rebuild) the arena for `key`. Defaults to the persisted menu selection.
+export function applyMap(key: MapKey = getSelectedMapKey()): void {
+  activeMap = getMapDefinition(key);
+  const half = getMapHalf();
+  setLampRing(half);
+  setArenaHalf(half);
+
+  clearGroup(floorGroup);
+  clearGroup(platformGroup);
+  clearGroup(wallGroup);
+  clearGroup(decorGroup);
+  mapColliders.length = 0;
+  walls.length = 0;
+  propBoxes.length = 0;
+  propCylinders.length = 0;
+
+  for (const w of activeMap.walls) walls.push(w);
+
+  floorMat.color.setHex(activeMap.theme.floor);
+  wallMat.color.setHex(activeMap.theme.wall);
+  hazardMat.color.setHex(activeMap.theme.accent);
+
+  buildFloor();
+  buildPlatforms();
+  buildWalls();
+  buildWindows();
+  buildDecor();
+  buildProps();
+  applyAtmosphere();
+
+  applyQuality();
+}
+
+// Initial arena. Rebuilt when a solo run or multiplayer match starts.
+applyMap(getSelectedMapKey());

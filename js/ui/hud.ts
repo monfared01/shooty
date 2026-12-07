@@ -5,6 +5,8 @@ import { game, setKit } from '../state';
 import { WEAPONS, KITS, KIT_KEYS } from '../weapons/definitions';
 import { TEAM_NAMES } from '../net/protocol';
 import { graphicsMenuHtml } from '../settings/quality';
+import { buildMapPicker } from './map-picker';
+import { buildDialogPicker } from './dialog-picker';
 
 export const msgEl = document.getElementById('msg') as HTMLElement;
 export const dmgFlashEl = document.getElementById('dmgFlash') as HTMLElement;
@@ -101,35 +103,16 @@ export function updateHUD(): void {
 // Kit selector (ASSAULT / RECON) shown on the menus before a game starts, solo or multiplayer.
 // The choice is stored in game.kit and applied when the run / match begins.
 export function buildKitPicker(): HTMLElement {
-  const root = document.createElement('div');
-  root.className = 'kitPicker';
-  const label = document.createElement('div');
-  label.className = 'kitLabel';
-  label.textContent = 'CHOOSE YOUR KIT';
-  const row = document.createElement('div');
-  row.className = 'kitRow';
-  const buttons: HTMLButtonElement[] = [];
-  for (const key of KIT_KEYS) {
-    const t = KITS[key];
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'kitOpt' + (game.kit === key ? ' selected' : '');
-    const name = document.createElement('span');
-    name.className = 'kitName';
-    name.textContent = t.name;
-    const desc = document.createElement('span');
-    desc.className = 'kitDesc';
-    desc.textContent = t.desc;
-    b.append(name, desc);
-    b.addEventListener('click', () => {
-      setKit(key);
-      buttons.forEach((o, i) => o.classList.toggle('selected', KIT_KEYS[i] === key));
-    });
-    buttons.push(b);
-    row.append(b);
-  }
-  root.append(label, row);
-  return root;
+  return buildDialogPicker({
+    label: 'CHOOSE YOUR KIT',
+    options: KIT_KEYS.map((key) => ({
+      key,
+      name: KITS[key].name,
+      description: KITS[key].desc,
+    })),
+    getSelected: () => game.kit,
+    onSelect: setKit,
+  });
 }
 
 // Extension points for js/ui/multiplayer.ts (registered there; avoids a circular import).
@@ -196,7 +179,8 @@ export function showMenu(): void {
     key('ESC', 'Pause') +
     '</div></div></div>';
   if (game.gameOver || !game.started) {
-    msgEl.querySelector('#menuBtn')?.before(buildKitPicker());
+    const btn = msgEl.querySelector('#menuBtn');
+    btn?.before(buildMapPicker(), buildKitPicker());
   }
   msgEl.classList.remove('hidden');
 }

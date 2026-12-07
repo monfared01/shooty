@@ -1,5 +1,6 @@
 // Shape-checking of everything that arrives from the network. Never trust remote data.
 import type { ClientMsg, HostMsg, LobbyState, PlayerInfo, PoseState, TeamId } from './protocol';
+import { DEFAULT_MAP, isMapKey } from '../maps/definitions';
 
 const COORD_LIMIT = 10000;
 
@@ -138,6 +139,7 @@ export function parseLobby(v: unknown): LobbyState | null {
       name: typeof v.config.name === 'string' ? v.config.name.slice(0, 32) : 'Room',
       maxScore,
       maxPlayers,
+      map: isMapKey(v.config.map) ? v.config.map : DEFAULT_MAP,
     },
     players,
     scores,

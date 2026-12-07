@@ -3,6 +3,8 @@
 // player has ONE PeerJS DataConnection to the host. The host is authoritative for teams, hp,
 // kills, score, respawns and match end, and relays player states to everyone.
 
+import type { MapKey } from '../maps/definitions';
+
 export type TeamId = 0 | 1; // 0 = RED, 1 = BLUE
 export const TEAM_NAMES = ['RED', 'BLUE'] as const;
 export const TEAM_COLORS = [0xe03a3a, 0x3a7be0] as const;
@@ -19,6 +21,7 @@ export interface RoomConfig {
   name: string; // display name of the room
   maxScore: number; // default DEFAULT_MAX_SCORE
   maxPlayers: number; // <= MAX_PLAYERS
+  map: MapKey; // arena both teams play on
 }
 
 export interface PlayerInfo {
@@ -115,6 +118,7 @@ export interface RoomListing {
   players: number;
   maxPlayers: number;
   maxScore: number;
+  map: MapKey;
   phase: LobbyState['phase'];
 }
 

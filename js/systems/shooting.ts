@@ -11,7 +11,7 @@ import { WEAPONS, zoneDamage } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { updateHUD, showHitMarker } from '../ui/hud';
 import { gunGroup } from '../models/weapons/viewmodel';
-import { wallGroup, platform } from '../world/map';
+import { mapColliders } from '../world/map';
 import { spawnEnemies } from '../entities/enemies';
 import { registerKill, isUsingArmor } from './armor';
 import { recordShot, getViewAngles, getSpreadScale } from './recoil';
@@ -95,7 +95,7 @@ export function shoot(): void {
     }
   }
 
-  const allTargets = [...enemyMeshes, ...wallGroup.children, platform];
+  const allTargets = [...enemyMeshes, ...mapColliders];
   const hits = raycaster.intersectObjects(allTargets, false);
 
   if (hits.length > 0) {
