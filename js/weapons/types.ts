@@ -39,6 +39,7 @@ export interface WeaponDefinition {
   adsRecoilMul: number;
   adsMoveMul: number;
   adsSpeed: number;
+  adsSensMul: number;
   adsEyeDist?: number;
   scopeSensMul?: number;
   scoped?: boolean;

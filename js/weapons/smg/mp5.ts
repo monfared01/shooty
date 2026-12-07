@@ -21,6 +21,7 @@ export const mp5: WeaponDefinition = {
   adsRecoilMul: 0.55,
   adsMoveMul: 0.8,
   adsSpeed: 14,
+  adsSensMul: 0.8,
   recoilPattern: {
     pitch: 0.012,
     sway: 0.007,

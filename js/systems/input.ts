@@ -4,7 +4,8 @@ import { WEAPONS, KITS } from '../weapons/definitions';
 import { switchWeapon, startReload } from './weapon-actions';
 import { msgEl, showMenu } from '../ui/hud';
 import { useArmor } from './armor';
-import { getAds } from './ads';
+import { camera } from '../core/scene';
+import { getAds, HIP_FOV } from './ads';
 
 export interface InputState {
   keys: Record<string, boolean>;
@@ -57,8 +58,12 @@ document.addEventListener('mousemove', (e: MouseEvent): void => {
   if (!input.pointerLocked) return;
   // mouse look slows down while aiming
   const a = getAds();
-  const sens =
-    0.0022 * (1 - 0.4 * a) * (1 - (1 - (WEAPONS[game.currentWeaponKey].scopeSensMul ?? 1)) * a);
+  const weapon = WEAPONS[game.currentWeaponKey];
+  // Match mouse movement to the current zoom: a smaller FOV magnifies the same
+  // camera rotation on screen, so reduce sensitivity proportionally while ADS.
+  const zoomScale = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((HIP_FOV * Math.PI) / 360);
+  const adsScale = 1 - (1 - weapon.adsSensMul * zoomScale) * a;
+  const sens = 0.0022 * adsScale;
   player.yaw -= e.movementX * sens;
   player.pitch -= e.movementY * sens;
   player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));

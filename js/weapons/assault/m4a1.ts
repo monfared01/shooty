@@ -28,6 +28,7 @@ export const ar: WeaponDefinition = {
   adsRecoilMul: 0.6,
   adsMoveMul: 0.6,
   adsSpeed: 10,
+  adsSensMul: 0.7,
   recoilPattern: {
     pitch: 0.01,
     sway: 0.005,

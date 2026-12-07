@@ -21,6 +21,7 @@ export const pistol: WeaponDefinition = {
   adsRecoilMul: 0.6,
   adsMoveMul: 0.6,
   adsSpeed: 25,
+  adsSensMul: 0.9,
   recoilPattern: {
     pitch: 0.035,
     sway: 0.012,

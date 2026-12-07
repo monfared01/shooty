@@ -26,6 +26,7 @@ export const sniper: WeaponDefinition = {
   adsRecoilMul: 0.5,
   adsMoveMul: 0.45,
   adsSpeed: 3,
+  adsSensMul: 0.6,
   recoilPattern: {
     pitch: 0.04,
     sway: 0.004,
