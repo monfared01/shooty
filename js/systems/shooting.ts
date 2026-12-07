@@ -114,7 +114,7 @@ export function shoot(): void {
       eu.hitFlash = 0.1;
       alertEnemy(enemy);
       const isKill = eu.hp <= 0;
-      showHitMarker(isKill);
+      showHitMarker(isKill, zone === 'head');
       if (isKill) {
         eu.dead = true;
         // capture position before the enemy leaves the scene

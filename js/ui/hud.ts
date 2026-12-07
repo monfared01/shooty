@@ -193,14 +193,16 @@ export function updateCrosshair(adsT: number, recoilKick = 0): void {
   crosshairEl.style.setProperty('--gap', (5 + recoilKick * 120).toFixed(1) + 'px');
 }
 
-export function showHitMarker(kill: boolean): void {
-  hitMarkerEl.classList.remove('kill');
+export function showHitMarker(kill: boolean, headshot = false): void {
+  hitMarkerEl.classList.remove('kill', 'headshot');
   if (kill) hitMarkerEl.classList.add('kill');
+  if (headshot) hitMarkerEl.classList.add('headshot');
   hitMarkerEl.style.opacity = '1';
   crosshairEl.classList.remove('hit', 'kill');
   crosshairEl.classList.add(kill ? 'kill' : 'hit');
   setTimeout(() => {
     hitMarkerEl.style.opacity = '0';
+    hitMarkerEl.classList.remove('headshot');
     crosshairEl.classList.remove('hit', 'kill');
   }, 150);
 }
