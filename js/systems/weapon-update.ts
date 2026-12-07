@@ -53,7 +53,7 @@ const ADS_DEFAULT: Record<WeaponKey, AdsDefault> = {
 let sprintT = 0;
 
 const EYE_RIM_BACK = 0.005; // eyepiece bell rim sits this far behind the lens (sniper.ts)
-const EYE_LENS_R = 0.021; // keep in sync with the eye lens in models/weapons/sniper.ts
+const EYE_LENS_R = 0.021; // keep in sync with the eye lens in models/weapons/snipe/awp.ts
 
 function smooth(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { at, ball, cyl, rbox } from '../shared/shapes';
-import { addHands } from './hands';
-import { getWeaponMaterials } from './weapon-materials';
-import { box, buildMag, flashHider, triggerGuard } from './parts';
+import { at, ball, cyl, rbox } from '../../shared/shapes';
+import { addHands } from '../../hands';
+import { getWeaponMaterials } from '../weapon-materials';
+import { box, buildMag, flashHider, triggerGuard } from '../parts';
 
 const REST = new THREE.Vector3(0.25, -0.22, -0.3);
-const SIGHT_Y = 0.13;
+const SIGHT_Y = 0.1;
 
 /** Build a compact MP5-style submachine gun viewmodel. */
 export function buildMP5(): THREE.Group {

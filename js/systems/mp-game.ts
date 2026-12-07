@@ -5,6 +5,7 @@ import { clearCorpses } from './corpses';
 import { enemies } from '../entities/enemies';
 import { clearImpacts } from '../entities/impacts';
 import { game, createWeaponState, createMagAmmo } from '../state';
+import { KITS } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { setActiveWeaponModel } from '../models/weapons/viewmodel';
 import {
@@ -166,8 +167,10 @@ function placePlayer(x: number, y: number, z: number, yaw: number): void {
 }
 
 function refillWeapons(): void {
+  game.currentWeaponKey = KITS[game.kit].weapons[1];
   Object.assign(game.weapon, createWeaponState(game.currentWeaponKey));
   game.magAmmo = createMagAmmo();
+  setActiveWeaponModel(game.currentWeaponKey);
 }
 
 function setDead(): void {
@@ -299,12 +302,10 @@ export function startMultiplayerMatch(s: Session): void {
   clearCorpses();
 
   // reset the local player
-  game.currentWeaponKey = 'pistol';
   game.armor = 2;
   game.score = 0; // my kills
   game.mpScores = [0, 0];
   refillWeapons();
-  setActiveWeaponModel(game.currentWeaponKey);
   clearImpacts();
   resetArmor();
   player.hp = player.maxHp;

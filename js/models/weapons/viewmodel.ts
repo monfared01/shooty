@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { scene, camera } from '../../core/scene';
-import { buildPistol } from './pistol';
-import { buildAR } from './ar';
-import { buildSniper } from './sniper';
-import { buildMP5 } from './mp5';
+import { buildPistol } from './pistols/deset-eagle';
+import { buildAR } from './assault/m4a1';
+import { buildSniper } from './snipe/awp';
+import { buildMP5 } from './smg/mp5';
 import type { WeaponKey } from '../../weapons/definitions';
 
 export const gunGroup = new THREE.Group();

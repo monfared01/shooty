@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { rbox, segment, ball } from '../shared/shapes';
-import { getWeaponMaterials } from './weapon-materials';
+import { rbox, segment, ball } from './shared/shapes';
+import { getWeaponMaterials } from './weapons/weapon-materials';
 
 const FINGER_R = 0.0165;
 

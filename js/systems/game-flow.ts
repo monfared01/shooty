@@ -10,6 +10,7 @@ import { clearImpacts } from '../entities/impacts';
 import { updateHUD, msgEl, showMenu } from '../ui/hud';
 import { resetArmor, cancelArmorUse } from './armor';
 import { applyMap } from '../world/map';
+import { KITS } from '../weapons/definitions';
 
 const DEATH_MENU_DELAY = 3; // seconds of watching yourself fall before the menu appears
 let deathTimer = -1; // < 0 when not dying
@@ -49,8 +50,8 @@ export function resetGame(): void {
   player.pitch = 0;
   player.hp = 100;
 
-  game.currentWeaponKey = 'pistol';
-  Object.assign(game.weapon, createWeaponState('pistol'));
+  game.currentWeaponKey = KITS[game.kit].weapons[1];
+  Object.assign(game.weapon, createWeaponState(game.currentWeaponKey));
   game.magAmmo = createMagAmmo();
   setActiveWeaponModel(game.currentWeaponKey);
 

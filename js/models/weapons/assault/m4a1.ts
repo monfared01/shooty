@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { rbox, cyl, ball, at } from '../shared/shapes';
-import { addHands } from './hands';
-import { getWeaponMaterials } from './weapon-materials';
-import { box, flashHider, buildMag, triggerGuard } from './parts';
+import { rbox, cyl, ball, at } from '../../shared/shapes';
+import { addHands } from '../../hands';
+import { getWeaponMaterials } from '../weapon-materials';
+import { box, flashHider, buildMag, triggerGuard } from '../parts';
 
 // Gun-group rest position (matches viewmodel.js).
 const REST = new THREE.Vector3(0.25, -0.22, -0.3);
