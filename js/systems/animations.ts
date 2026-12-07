@@ -51,6 +51,7 @@ interface WeaponUserData {
   newMag?: THREE.Object3D;
   slide?: THREE.Object3D;
   slideTravel?: number;
+  reloadHandOffset?: THREE.Vector3;
 }
 
 function ease(a: number, b: number, u: number): number {
@@ -186,7 +187,7 @@ function setAlpha(obj: THREE.Object3D, a: number): void {
 // Drives the mags, the left hand, and the slide/bolt of a weapon model for one
 // frame. Reads userData.mag, newMag, leftHand, slide, magBasePos,
 // leftHandBasePos, slideBasePos and slideTravel.
-export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose): void {
+export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose, reloading: boolean): void {
   const ud = model.userData as WeaponUserData;
   const mb = ud.magBasePos;
   const hb = ud.leftHandBasePos;
@@ -201,6 +202,10 @@ export function applyReloadPose(model: THREE.Object3D, pose: ReloadPose): void {
     tap: _tap.copy(grip).add(TAP_OFF),
   };
   const hand = _hand.copy(pts[pose.hand.a]).lerp(pts[pose.hand.b], pose.hand.u);
+  // Bring the animated hand and the magazine it carries out from behind the
+  // pistol, toward the camera, so the reload reads clearly in first person.
+  if (reloading && (pose.hand.a !== 'rest' || pose.hand.b !== 'rest') && ud.reloadHandOffset)
+    hand.add(ud.reloadHandOffset);
   if (ud.leftHand) ud.leftHand.position.copy(hand);
 
   // old mag
