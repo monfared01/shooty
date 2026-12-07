@@ -1,3 +1,4 @@
+import './ui/components';
 import './core/lighting';
 import './world/map';
 import './models/weapons/viewmodel';

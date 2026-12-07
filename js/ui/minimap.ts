@@ -15,17 +15,35 @@ const RANGE = 20; // world units from centre to edge
 const SCALE = SIZE / 2 / RANGE;
 const REVEAL = 2; // seconds an enemy stays visible after firing
 
-const hudEl = document.getElementById('hud') as HTMLElement;
-const canvas = document.createElement('canvas');
-canvas.id = 'minimap';
 const dpr = Math.min(2, window.devicePixelRatio || 1);
-canvas.width = canvas.height = SIZE * dpr;
-hudEl.appendChild(canvas);
-const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+
+class GameMinimapElement extends HTMLElement {
+  canvas!: HTMLCanvasElement;
+  ctx!: CanvasRenderingContext2D;
+
+  connectedCallback(): void {
+    if (this.canvas) return;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'minimap';
+    canvas.width = canvas.height = SIZE * dpr;
+    this.appendChild(canvas);
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  }
+}
+
+if (!customElements.get('game-minimap'))
+  customElements.define('game-minimap', GameMinimapElement);
+
+function getMinimap(): GameMinimapElement {
+  const element = document.querySelector<GameMinimapElement>('game-minimap');
+  if (!element?.canvas || !element.ctx) throw new Error('Minimap component is not connected');
+  return element;
+}
 
 const hex = (c: number): string => '#' + c.toString(16).padStart(6, '0');
 
-function dot(x: number, z: number, color: string, alpha: number): void {
+function dot(ctx: CanvasRenderingContext2D, x: number, z: number, color: string, alpha: number): void {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
   ctx.strokeStyle = '#000';
@@ -38,6 +56,7 @@ function dot(x: number, z: number, color: string, alpha: number): void {
 }
 
 export function updateMinimap(): void {
+  const { canvas, ctx } = getMinimap();
   canvas.style.display = game.started ? 'block' : 'none';
   if (!game.started) return;
   const now = performance.now() / 1000;
@@ -64,16 +83,16 @@ export function updateMinimap(): void {
     for (const a of getAvatarList()) {
       if (!a.alive) continue;
       const { x, z } = a.group.position;
-      if (a.team === my) dot(x, z, hex(TEAM_COLORS[a.team]), 1);
+      if (a.team === my) dot(ctx, x, z, hex(TEAM_COLORS[a.team]), 1);
       else {
         const al = revealAlpha(a.group.userData.lastShotAt);
-        if (al > 0) dot(x, z, hex(TEAM_COLORS[a.team]), al);
+        if (al > 0) dot(ctx, x, z, hex(TEAM_COLORS[a.team]), al);
       }
     }
   } else {
     for (const e of enemies) {
       const al = revealAlpha(e.userData.lastShotAt);
-      if (al > 0) dot(e.position.x, e.position.z, '#ff3b30', al);
+      if (al > 0) dot(ctx, e.position.x, e.position.z, '#ff3b30', al);
     }
   }
   ctx.restore();

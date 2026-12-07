@@ -6,67 +6,10 @@
     <link rel="stylesheet" href="/assets/styles.css" />
   </head>
   <body>
-    <div id="hud">
-      <div id="crosshair">
-        <i class="ch-t"></i><i class="ch-b"></i><i class="ch-l"></i><i class="ch-r"></i>
-      </div>
-      <div id="hitMarker"></div>
-      <div id="dmgFlash"></div>
-      <div id="stats">
-        <div class="pill">❤ <span id="hp">100</span></div>
-        <div class="pill">⭐ <span id="score">0</span></div>
-        <div class="pill">👾 <span id="enemyCount">0</span></div>
-        <div class="pill" id="armorPill">🛡 <span id="armor">2</span> [4]</div>
-      </div>
-      <div id="toast"></div>
-      <div id="weaponName">PISTOL</div>
-      <div id="ammoDisplay">
-        <span id="ammo">12</span><span class="reserve">/ <span id="reserve">∞</span></span>
-      </div>
-      <div id="jumpIndicator">SPACE jump · SHIFT sprint</div>
-    </div>
-    <div id="scopeOverlay" aria-hidden="true">
-      <div id="scopeWindow">
-        <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet">
-          <!-- thin crosshair lines with a centre gap -->
-          <path
-            d="M0 100H92M108 100H200M100 0V92M100 108V200"
-            stroke="#000"
-            stroke-width="0.5"
-            fill="none"
-          />
-          <!-- thicker posts at the line ends -->
-          <path
-            d="M0 98.25H26V101.75H0ZM174 98.25H200V101.75H174ZM98.25 0H101.75V26H98.25ZM98.25 174H101.75V200H98.25Z"
-            fill="#000"
-          />
-          <!-- mil-dots on both lines -->
-          <g fill="#000">
-            <circle cx="84" cy="100" r="1.3" />
-            <circle cx="70" cy="100" r="1.3" />
-            <circle cx="56" cy="100" r="1.3" />
-            <circle cx="42" cy="100" r="1.3" />
-            <circle cx="116" cy="100" r="1.3" />
-            <circle cx="130" cy="100" r="1.3" />
-            <circle cx="144" cy="100" r="1.3" />
-            <circle cx="158" cy="100" r="1.3" />
-            <circle cx="100" cy="84" r="1.3" />
-            <circle cx="100" cy="70" r="1.3" />
-            <circle cx="100" cy="56" r="1.3" />
-            <circle cx="100" cy="42" r="1.3" />
-            <circle cx="100" cy="116" r="1.3" />
-            <circle cx="100" cy="130" r="1.3" />
-            <circle cx="100" cy="144" r="1.3" />
-            <circle cx="100" cy="158" r="1.3" />
-          </g>
-          <!-- centre dot -->
-          <circle cx="100" cy="100" r="1.2" fill="#000" />
-        </svg>
-      </div>
-    </div>
-    <div id="fpsCounter" hidden></div>
-    <div id="msg"></div>
-
+    <game-hud></game-hud>
+    <game-scope></game-scope>
+    <game-menu id="msg"></game-menu>
+    <game-fps-counter id="fpsCounter" hidden></game-fps-counter>
     <script type="module" src="/js/main.ts"></script>
   </body>
 </html>
