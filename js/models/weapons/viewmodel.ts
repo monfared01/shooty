@@ -5,6 +5,7 @@ import { buildAR } from './assault/m4a1';
 import { buildSniper } from './snipe/awp';
 import { buildMP5 } from './smg/mp5';
 import type { WeaponKey } from '../../weapons/definitions';
+import { WEAPONS } from '../../weapons/definitions';
 
 export const gunGroup = new THREE.Group();
 camera.add(gunGroup);
@@ -22,13 +23,10 @@ const MODELS: Record<WeaponKey, THREE.Group> = {
   mp5: mp5Model,
 };
 
-// Hip-fire rest position of each viewmodel in camera space
-export const REST_POS: Record<WeaponKey, THREE.Vector3> = {
-  pistol: new THREE.Vector3(0.22, -0.2, -0.36),
-  ar: new THREE.Vector3(0.25, -0.22, -0.3),
-  sniper: new THREE.Vector3(0.25, -0.23, -0.3),
-  mp5: new THREE.Vector3(0.25, -0.22, -0.3),
-};
+export function getWeaponRestPosition(key: WeaponKey): THREE.Vector3 {
+  const { x, y, z } = WEAPONS[key].presentation.restPosition;
+  return new THREE.Vector3(x, y, z);
+}
 
 // Each model is built in gun-group space: the group's own position/rotation
 // (set below and in weaponUpdate) places it in front of the camera.
@@ -45,6 +43,6 @@ export function setActiveWeaponModel(key: WeaponKey): void {
   gunGroup.userData.scope = !!model.userData.scope;
   gunGroup.userData.scopeEyepiece = model.userData.scopeEyepiece || null;
 
-  gunGroup.position.copy(REST_POS[key]);
+  gunGroup.position.copy(getWeaponRestPosition(key));
   gunGroup.rotation.y = 0.05;
 }

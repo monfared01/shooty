@@ -2,6 +2,12 @@ import { sounds } from '../../audio/sounds';
 import type { WeaponDefinition } from '../types';
 
 export const ar: WeaponDefinition = {
+  presentation: {
+    restPosition: { x: 0.25, y: -0.22, z: -0.3 },
+    adsDefault: { y: -0.14, z: -0.28 },
+    sprintPose: { posX: 0.08, dip: 0.2, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
+    reloadPose: { dip: 0.25, rotation: 0.6 },
+  },
   name: 'M4A1',
   magSize: 35,
   fireRate: 0.08,

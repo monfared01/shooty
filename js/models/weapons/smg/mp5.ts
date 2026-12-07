@@ -1,10 +1,15 @@
 import * as THREE from 'three';
+import { WEAPONS } from '../../../weapons/definitions';
 import { at, ball, cyl, rbox } from '../../shared/shapes';
 import { addHands } from '../../hands';
 import { getWeaponMaterials } from '../weapon-materials';
 import { box, buildMag, flashHider, triggerGuard } from '../parts';
 
-const REST = new THREE.Vector3(0.25, -0.22, -0.3);
+const REST = new THREE.Vector3(
+  WEAPONS['mp5'].presentation.restPosition.x,
+  WEAPONS['mp5'].presentation.restPosition.y,
+  WEAPONS['mp5'].presentation.restPosition.z,
+);
 const SIGHT_Y = 0.1;
 
 /** Build a compact MP5-style submachine gun viewmodel. */

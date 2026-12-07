@@ -2,6 +2,12 @@ import { sounds } from '../../audio/sounds';
 import type { WeaponDefinition } from '../types';
 
 export const mp5: WeaponDefinition = {
+  presentation: {
+    restPosition: { x: 0.25, y: -0.22, z: -0.3 },
+    adsDefault: { y: -0.13, z: -0.28 },
+    sprintPose: { posX: 0.08, dip: 0.19, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
+    reloadPose: { dip: 0.25, rotation: 0.6 },
+  },
   name: 'MP5',
   magSize: 30,
   fireRate: 0.035,

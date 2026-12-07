@@ -4,7 +4,7 @@ import { mp5 } from './smg/mp5';
 import { pistol } from './pistols/desert-eagle';
 import { sniper } from './snipe/awp';
 
-export type { HitZone, RecoilPattern, WeaponDefinition, WeaponKey } from './types';
+export type { HitZone, RecoilPattern, WeaponDefinition, WeaponKey, WeaponPresentation } from './types';
 export type { KitDefinition, KitKey } from './kits';
 export { KIT_KEYS, KITS } from './kits';
 

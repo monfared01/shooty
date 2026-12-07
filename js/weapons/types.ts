@@ -11,7 +11,22 @@ export interface RecoilPattern {
   maxSpreadScale: number;
 }
 
+export interface WeaponPresentation {
+  restPosition: { x: number; y: number; z: number };
+  adsDefault: { y: number; z: number };
+  sprintPose: {
+    posX: number;
+    dip: number;
+    posZ: number;
+    rotX: number;
+    rotY: number;
+    rotZ: number;
+  };
+  reloadPose: { dip: number; rotation: number };
+}
+
 export interface WeaponDefinition {
+  presentation: WeaponPresentation;
   name: string;
   magSize: number;
   fireRate: number;

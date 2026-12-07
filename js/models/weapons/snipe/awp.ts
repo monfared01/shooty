@@ -1,11 +1,15 @@
 import * as THREE from 'three';
+import { WEAPONS } from '../../../weapons/definitions';
 import { rbox, cyl, ball, at } from '../../shared/shapes';
 import { addHands } from '../../hands';
 import { getWeaponMaterials } from '../weapon-materials';
 import { box, flashHider, buildMag, triggerGuard } from '../parts';
 
-// Gun-group rest position (matches viewmodel.ts REST_POS.sniper).
-const REST = new THREE.Vector3(0.25, -0.23, -0.3);
+const REST = new THREE.Vector3(
+  WEAPONS['sniper'].presentation.restPosition.x,
+  WEAPONS['sniper'].presentation.restPosition.y,
+  WEAPONS['sniper'].presentation.restPosition.z,
+);
 
 // Scope: optical axis height above the bore, centre along the gun, and the
 // rear face of the eyepiece (which the player's eye sits behind).

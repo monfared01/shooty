@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WEAPONS } from '../../../weapons/definitions';
 import { rbox, cyl, ball, at } from '../../shared/shapes';
 import { addHands } from '../../hands';
 import { getWeaponMaterials } from '../weapon-materials';
@@ -6,7 +7,11 @@ import { box, buildMag, triggerGuard } from '../parts';
 
 // Gun-group rest position (matches viewmodel.js) and the sight line height.
 // The sight picture is the rear notch and front post top, both at SIGHT_Y.
-const REST = new THREE.Vector3(0.22, -0.2, -0.36);
+const REST = new THREE.Vector3(
+  WEAPONS['pistol'].presentation.restPosition.x,
+  WEAPONS['pistol'].presentation.restPosition.y,
+  WEAPONS['pistol'].presentation.restPosition.z,
+);
 const SIGHT_Y = 0.1025;
 
 export function buildPistol(): THREE.Group {
@@ -130,6 +135,7 @@ export function buildPistol(): THREE.Group {
   g.userData.slideTravel = 0.04;
   g.userData.leftHand = leftHand;
   g.userData.leftHandBasePos = leftHand.position.clone();
+  g.userData.reloadHandOffset = new THREE.Vector3(0, 0.045, 0.14);
   // Gun-group translation (rotation 0) that puts the rear notch and front post
   // on the camera's forward axis: x = 0 (sights are on x = 0), y = -SIGHT_Y.
   g.userData.adsOffset = new THREE.Vector3(-REST.x, -SIGHT_Y - REST.y, 0.11); // z: keeps the aimed distance as before

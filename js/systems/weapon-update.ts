@@ -4,50 +4,15 @@ import { WEAPONS } from '../weapons/definitions';
 import type { WeaponKey } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { updateHUD } from '../ui/hud';
-import { gunGroup, setActiveWeaponModel } from '../models/weapons/viewmodel';
+import { gunGroup, getWeaponRestPosition, setActiveWeaponModel } from '../models/weapons/viewmodel';
 import { input } from './input';
 import { shoot } from './shooting';
 import { startReload, SWITCH_TIME } from './weapon-actions';
 import { sampleReloadPose, applyReloadPose, REST_POSE } from './animations';
-import { REST_POS } from '../models/weapons/viewmodel';
 import { getAds, lerp } from './ads';
 import { getArmorLower } from './armor';
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-
-interface SprintPose {
-  posX: number;
-  dip: number;
-  posZ: number;
-  rotX: number;
-  rotY: number;
-  rotZ: number;
-}
-
-interface AdsDefault {
-  y: number;
-  z: number;
-}
-
-// Sprint pose parameters per weapon. Blended by sp (0..1).
-//   posX/posY/posZ: offsets added to the gun position (posY/dip lowers it)
-//   rotX: muzzle tilt (+ up, - down); rotY: yaw; rotZ: roll
-const SPRINT_POSE: Record<WeaponKey, SprintPose> = {
-  pistol: { posX: 0.06, dip: 0.12, posZ: 0.05, rotX: 0.55, rotY: 0.35, rotZ: -0.2 },
-  ar: { posX: 0.08, dip: 0.2, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
-  sniper: { posX: 0.08, dip: 0.22, posZ: 0.04, rotX: -0.45, rotY: 0.3, rotZ: 0.12 },
-  mp5: { posX: 0.08, dip: 0.19, posZ: 0.04, rotX: -0.4, rotY: 0.3, rotZ: 0.12 },
-};
-
-// Aimed (ADS) gun position, used when the model has no userData.adsOffset.
-// x is always centred and the gun is unrotated when aimed. y puts the sight line on
-// the screen centre: pistol sights sit at local y 0.09 (x 0), AR red dot at local y 0.14.
-const ADS_DEFAULT: Record<WeaponKey, AdsDefault> = {
-  pistol: { y: -0.09, z: -0.25 },
-  ar: { y: -0.14, z: -0.28 },
-  sniper: { y: -0.16, z: -0.28 },
-  mp5: { y: -0.13, z: -0.28 },
-};
 
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)
 let sprintT = 0;
@@ -110,14 +75,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   const bobAmt = (moving ? 0.012 : 0.003) * lerp(1, 0.25, adsT); // bob ~25% when aimed
   const bobT = performance.now() * 0.001 * bobSpeed;
 
-  const base = REST_POS[key];
+  const base = getWeaponRestPosition(key);
   const baseGunX = base.x;
   const baseGunY = base.y;
   const baseGunZ = base.z;
 
   // aimed pose: sights centred on screen
   const adsOff = model && (model.userData.adsOffset as THREE.Vector3 | undefined);
-  const adsDefault = ADS_DEFAULT[key] || ADS_DEFAULT.pistol;
+  const adsDefault = WEAPONS[key].presentation.adsDefault;
   // adsOffset is a translation relative to the hip pose (models/weapons/*.js)
   let adsY = adsOff && adsOff.isVector3 ? baseGunY + adsOff.y : adsDefault.y;
   let adsZ = adsOff && adsOff.isVector3 ? baseGunZ + adsOff.z : adsDefault.z;
@@ -158,13 +123,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   // rotX > 0 tips the muzzle up, < 0 points it down.
   sprintT += ((moving && sprinting ? 1 : 0) - sprintT) * Math.min(1, dt * 8);
   const sp = sprintT * sprintT * (3 - 2 * sprintT);
-  const sprintPose = SPRINT_POSE[key] || SPRINT_POSE.pistol;
+  const sprintPose = WEAPONS[key].presentation.sprintPose;
 
   // hipness: 1 at hip, 0 when fully aimed. Sprint / reload / switch tilts and the
   // hip yaw fade out so the aimed gun is perfectly straight. Recoil kick is kept.
   const hip = 1 - poseT;
-  const dip = (pose.tilt * 0.25 + swing * 0.35 + sp * sprintPose.dip) * hip;
-  const rot = (pose.tilt * 0.6 + swing * 0.4 + sp * sprintPose.rotX) * hip;
+  const { dip: reloadDip, rotation: reloadRot } = WEAPONS[key].presentation.reloadPose;
+  const dip = (pose.tilt * reloadDip + swing * 0.35 + sp * sprintPose.dip) * hip;
+  const rot = (pose.tilt * reloadRot + swing * 0.4 + sp * sprintPose.rotX) * hip;
 
   gunGroup.position.x =
     lerp(baseGunX, 0, poseT) + Math.sin(bobT) * bobAmt + sp * sprintPose.posX * hip;
@@ -182,7 +148,7 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   gunGroup.rotation.x -= armorLow * 0.6;
 
   // reload: mags, left hand and slide/bolt (animations.js); rest pose when not reloading
-  if (model) applyReloadPose(model, pose);
+  if (model) applyReloadPose(model, pose, game.weapon.reloading);
 
   // ---- shoot ----
   if (input.mouseDown) shoot();
