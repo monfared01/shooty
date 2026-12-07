@@ -1,10 +1,16 @@
 import * as THREE from 'three';
-import { game } from '../state';
+import { game, getEquippedWeapon } from '../state';
 import { WEAPONS } from '../weapons/definitions';
 import type { WeaponKey } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { updateHUD } from '../ui/hud';
-import { gunGroup, getWeaponRestPosition, setActiveWeaponModel } from '../models/weapons/viewmodel';
+import {
+  gunGroup,
+  getWeaponRestPosition,
+  poseKnifeHands,
+  setActiveWeaponModel,
+  updateWeaponHand,
+} from '../models/weapons/viewmodel';
 import { input } from './input';
 import { shoot } from './shooting';
 import { startReload, SWITCH_TIME, SWITCH_SWAP_TIME, SWITCH_SHOW_TIME } from './weapon-actions';
@@ -15,6 +21,9 @@ import { player } from '../entities/player';
 import { updateSlideLegs } from '../models/slide-legs';
 import { camera } from '../core/scene';
 import { mapColliders } from '../world/map';
+import { applyWeaponInspect, cancelWeaponInspect } from './weapon-inspect';
+import { isMultiplayerWeaponActionPending } from './mp-game';
+import { KNIFE_SLASH, KNIFE_STAB } from '../weapons/melee';
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
@@ -37,14 +46,23 @@ function smooth(e0: number, e1: number, x: number): number {
 }
 
 export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): void {
+  updateWeaponHand(dt);
   const slidePose = updateSlideLegs(dt);
+  if (getEquippedWeapon() === null) {
+    cancelWeaponInspect();
+    gunGroup.visible = false;
+    return;
+  }
+  const pendingWeaponAction = isMultiplayerWeaponActionPending();
+  if (pendingWeaponAction) cancelWeaponInspect();
+
   // ---- weapon cooldowns ----
   if (game.weapon.shootCooldown > 0) game.weapon.shootCooldown -= dt;
   if (game.weapon.boltCycleTimer > 0)
     game.weapon.boltCycleTimer = Math.max(0, game.weapon.boltCycleTimer - dt);
 
   // ---- reload ----
-  if (game.weapon.reloading) {
+  if (game.weapon.reloading && !pendingWeaponAction) {
     game.weapon.reloadTimer -= dt;
     const reloadProgress = 1 - game.weapon.reloadTimer / WEAPONS[game.currentWeaponKey].reloadTime;
     if (game.weapon.reloadBolt && !game.weapon.boltSoundPlayed && reloadProgress >= 0.7) {
@@ -78,11 +96,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
 
   // ---- animation poses ----
   const key = gunGroup.userData.key as WeaponKey;
+  const holdingKnife = key === 'knife';
+  const boltHand = WEAPONS[key].boltAction ? 'right' : 'left';
   const model = gunGroup.userData.activeModel as THREE.Object3D | undefined;
 
   const switchElapsed = game.weapon.switching ? SWITCH_TIME - game.weapon.switchTimer : 0;
   if (
     game.weapon.switching &&
+    !holdingKnife &&
     game.weapon.switchSwapped &&
     switchElapsed >= SWITCH_SHOW_TIME &&
     !game.weapon.boltSoundPlayed
@@ -93,17 +114,20 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
 
   const pose =
     game.weapon.boltCycleTimer > 0
-      ? sampleBoltPose(1 - game.weapon.boltCycleTimer / 0.7, key === 'sniper' ? 'right' : 'left')
+      ? sampleBoltPose(1 - game.weapon.boltCycleTimer / 0.7, boltHand)
       : game.weapon.reloading
         ? sampleReloadPose(
             1 - game.weapon.reloadTimer / WEAPONS[key].reloadTime,
-            key === 'sniper' ? 'right' : 'left',
+            boltHand,
             game.weapon.reloadBolt,
           )
-        : game.weapon.switching && game.weapon.switchSwapped && switchElapsed >= SWITCH_SHOW_TIME
+        : !holdingKnife &&
+            game.weapon.switching &&
+            game.weapon.switchSwapped &&
+            switchElapsed >= SWITCH_SHOW_TIME
           ? sampleBoltPose(
               Math.min(1, (switchElapsed - SWITCH_SHOW_TIME) / (SWITCH_TIME - SWITCH_SHOW_TIME)),
-              key === 'sniper' ? 'right' : 'left',
+              boltHand,
             )
           : REST_POSE;
 
@@ -214,11 +238,27 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   gunGroup.position.y -= slidePose * 0.25 * hip;
   gunGroup.rotation.z += slidePose * 0.16 * hip;
 
+  let knifeSwing = 0;
+  if (holdingKnife && !game.weapon.switching && game.weapon.knifeAttack) {
+    const stab = game.weapon.knifeAttack === 'stab';
+    const duration = stab ? KNIFE_STAB.cooldown : KNIFE_SLASH.cooldown;
+    const t = 1 - THREE.MathUtils.clamp(game.weapon.shootCooldown / duration, 0, 1);
+    const windup = smooth(0, 0.12, t) * (1 - smooth(0.12, 0.27, t));
+    knifeSwing = smooth(0.12, 0.32, t) * (1 - smooth(0.32, 0.82, t));
+    gunGroup.position.z += windup * (stab ? 0.065 : 0.025) - knifeSwing * (stab ? 0.28 : 0.12);
+    gunGroup.position.y += knifeSwing * (stab ? 0.1 : 0.13);
+    gunGroup.position.x += windup * 0.055 - knifeSwing * (stab ? 0.11 : 0.29);
+    gunGroup.rotation.y += knifeSwing * (stab ? 0.1 : 0.73) - windup * 0.17;
+    gunGroup.rotation.z -= knifeSwing * (stab ? 0.07 : 0.28);
+    if (t >= 1) game.weapon.knifeAttack = null;
+  }
+
   // armor use: the gun drops out of view (0..1 blend from armor.js)
   const armorLow = getArmorLower();
   gunGroup.position.y -= armorLow * 0.9;
   gunGroup.position.x += armorLow * 0.15;
   gunGroup.rotation.x -= armorLow * 0.6;
+  applyWeaponInspect(dt, gunGroup.position, gunGroup.rotation);
 
   // The viewmodel is attached to the camera, so player collision does not stop
   // its barrel. Lower and pull it back when the muzzle reaches solid scenery.
@@ -247,13 +287,18 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   gunGroup.visible = wallRetreat < 0.85;
 
   // reload: mags, left hand and slide/bolt (animations.js); rest pose when not reloading
-  if (model) applyReloadPose(model, pose, game.weapon.reloading);
+  if (holdingKnife) poseKnifeHands(Math.max(0, baseGunY - gunGroup.position.y), knifeSwing);
+  else if (model) applyReloadPose(model, pose, game.weapon.reloading);
 
   // ---- shoot ----
-  if (input.mouseDown) shoot(sprinting || player.sliding);
+  const stabbing = getEquippedWeapon() === 'knife' && input.secondaryDown;
+  if ((input.mouseDown || stabbing) && !pendingWeaponAction) {
+    shoot(sprinting || player.sliding, stabbing);
+  }
 
   // ---- auto reload after emptying the mag, once the mouse is released ----
   if (
+    !pendingWeaponAction &&
     game.weapon.reloadOnRelease &&
     !input.mouseDown &&
     !game.weapon.reloading &&
