@@ -12,7 +12,8 @@
 
 ## Commit messages
 
+- Do not create commits unless the user explicitly asks you to commit.
 - Use the format `type(scope): title`.
 - Follow the title with a bullet list describing the changes in details.
 - Do not add a co-authored-by message.
-- Commit all changes made for the task, including modified, untracked, and deleted files.
+- When explicitly asked to commit, include all changes made for the task, including modified, untracked, and deleted files. DO NOT COMMIT UNLESS YOU WERE ASKED TO.
