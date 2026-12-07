@@ -3,6 +3,7 @@ import { addHands } from '../hands';
 import { at, ball, cyl, rbox } from '../shared/shapes';
 import { FIREARM_CATALOG, type FirearmKey } from '../../weapons/catalog';
 import { WEAPONS } from '../../weapons/definitions';
+import type { FiringHand } from '../../weapons/types';
 import { buildAR } from './assault/m4a1';
 import { buildPistol } from './pistols/deset-eagle';
 import { buildMP5 } from './smg/mp5';
@@ -42,6 +43,20 @@ const shapes: Record<NewFirearm, [number, number, number, 'black' | 'olive' | 'w
 const wood = new THREE.MeshStandardMaterial({ color: 0x84472b, roughness: 0.72 });
 const olive = new THREE.MeshStandardMaterial({ color: 0x535738, roughness: 0.8 });
 const SIGHT_HEIGHT = 0.151;
+const DUAL_PISTOL_OFFSET = -0.27;
+
+export interface DualPistol {
+  group: THREE.Group;
+  muzzle: THREE.Object3D;
+  flash: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  recoil: number;
+}
+
+const dualPistolModels = new WeakMap<THREE.Object3D, Record<FiringHand, DualPistol>>();
+
+export function getDualPistols(model: THREE.Object3D): Record<FiringHand, DualPistol> | undefined {
+  return dualPistolModels.get(model);
+}
 
 function isExistingModel(key: FirearmKey): key is keyof typeof existingModels {
   return Object.hasOwn(existingModels, key);
@@ -146,40 +161,48 @@ export function buildFirearmModel(key: FirearmKey, viewmodel: boolean): THREE.Gr
   magazine.rotation.x = key === 'ak47' ? -0.29 : key === 'galil' ? -0.2 : 0;
   if (!shotgun) model.add(magazine);
 
+  let pair: { right: THREE.Group; left: THREE.Group } | undefined;
   if (key === 'elites') {
-    const second = model.clone();
-    second.position.x = -0.27;
-    second.position.y = -0.018;
-    model.add(second);
+    const right = new THREE.Group();
+    right.add(...model.children.slice());
+    const left = right.clone();
+    const sharedMagazine = left.children[right.children.indexOf(magazine)];
+    sharedMagazine?.removeFromParent();
+    const leftMagazine = buildMag(magOptions);
+    leftMagazine.position.copy(magazine.position);
+    left.add(leftMagazine);
+    left.position.set(DUAL_PISTOL_OFFSET, -0.018, 0);
+    model.add(right, left);
+    pair = { right, left };
   }
+  const muzzle = placeMuzzle(pair?.right ?? model, 'rightMuzzle');
+  const leftMuzzle = pair && placeMuzzle(pair.left, 'leftMuzzle');
   if (!viewmodel) return model;
 
   const spare = buildMag(magOptions);
   spare.position.copy(magazine.position);
   spare.visible = false;
-  if (!shotgun) model.add(spare);
+  if (!shotgun) (pair?.right ?? model).add(spare);
   const { leftHand, rightHand } = addHands(model, {
     skinMat: material.skin,
     sleeveMat: material.sleeve,
     rightPos: new THREE.Vector3(0, -0.119, 0.023),
     rightRot: -0.29,
     leftPos: new THREE.Vector3(
-      key === 'elites' ? -0.27 : -0.075,
-      pistol ? -0.077 : -0.018,
-      pistol ? -0.054 : -muzzleZ * 0.43,
+      pair ? DUAL_PISTOL_OFFSET : -0.075,
+      pair ? -0.137 : pistol ? -0.077 : -0.018,
+      pair ? 0.023 : pistol ? -0.054 : -muzzleZ * 0.43,
     ),
-    leftRot: 0,
+    leftRot: pair ? -0.29 : 0,
   });
-  const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0.028, -muzzleZ);
-  model.add(muzzle);
-  const flash = ball(
-    shotgun ? 0.17 : 0.11,
-    new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0 }),
-  );
-  flash.position.copy(muzzle.position);
-  flash.visible = false;
-  model.add(flash);
+  const flash = buildFlash(muzzle);
+  if (pair && leftMuzzle) {
+    pair.right.add(rightHand);
+    dualPistolModels.set(model, {
+      right: { group: pair.right, muzzle, flash, recoil: 0 },
+      left: { group: pair.left, muzzle: leftMuzzle, flash: buildFlash(leftMuzzle), recoil: 0 },
+    });
+  }
   model.userData = {
     ...model.userData,
     muzzle,
@@ -202,6 +225,24 @@ export function buildFirearmModel(key: FirearmKey, viewmodel: boolean): THREE.Gr
     ),
   };
   return model;
+
+  function placeMuzzle(parent: THREE.Object3D, name: string): THREE.Object3D {
+    const muzzle = new THREE.Object3D();
+    muzzle.name = name;
+    muzzle.position.set(0, 0.028, -muzzleZ);
+    parent.add(muzzle);
+    return muzzle;
+  }
+
+  function buildFlash(muzzle: THREE.Object3D): DualPistol['flash'] {
+    const flash = ball(
+      shotgun ? 0.17 : 0.11,
+      new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0 }),
+    );
+    flash.visible = false;
+    muzzle.add(flash);
+    return flash;
+  }
 
   function barrel(radius: number, length: number, y: number, z: number, open = false): THREE.Mesh {
     const mesh = open
@@ -243,7 +284,16 @@ export function displayHeldFirearm(mount: THREE.Object3D, key: FirearmKey): void
   if (muzzle) {
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model);
-    muzzle.position.z = bounds.max.z;
+    muzzle.position.set(0, 0, bounds.max.z);
   }
   mount.add(model);
+}
+
+const muzzleWorldPosition = new THREE.Vector3();
+
+export function selectWorldPistolMuzzle(mount: THREE.Object3D, hand: FiringHand): void {
+  const source = mount.getObjectByName(hand === 'right' ? 'rightMuzzle' : 'leftMuzzle');
+  const muzzle = mount.getObjectByName('muzzle');
+  if (source && muzzle)
+    muzzle.position.copy(mount.worldToLocal(source.getWorldPosition(muzzleWorldPosition)));
 }

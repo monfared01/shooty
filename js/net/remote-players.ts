@@ -7,7 +7,8 @@ import {
   setEnemyHitFlash,
 } from '../models/characters/enemy';
 import { buildKnife } from '../models/weapons/knife';
-import { displayHeldFirearm } from '../models/weapons/firearms';
+import { displayHeldFirearm, selectWorldPistolMuzzle } from '../models/weapons/firearms';
+import type { FiringHand } from '../weapons/types';
 import { animateWalk, poseUpper, triggerShotFx, type EnemyUserData } from '../systems/enemy-ai';
 import { sounds } from '../audio/sounds';
 import { TEAM_COLORS, TEAM_NAMES } from './protocol';
@@ -40,6 +41,7 @@ export interface Avatar {
   body: THREE.Group;
   knife: THREE.Group;
   knifeSwing: number;
+  firingHand?: FiringHand;
   tag: THREE.Sprite;
   buffer: Snapshot[];
   hasPose: boolean;
@@ -248,10 +250,11 @@ export function teleportAvatar(
   av.speed = 0;
   av.lastWeapon = weapon;
   av.knifeSwing = 0;
+  av.firingHand = undefined;
   av.group.visible = true;
 }
 
-export function avatarShot(id: string, weapon: string): void {
+export function avatarShot(id: string, weapon: string, hand?: FiringHand): void {
   const av = avatars.get(id);
   if (!av || av.dead || !av.group.visible) return;
   if (weapon === 'knife') {
@@ -260,6 +263,7 @@ export function avatarShot(id: string, weapon: string): void {
     return;
   }
   triggerShotFx(av.body);
+  if (weapon === 'elites') av.firingHand = hand ?? (av.firingHand === 'right' ? 'left' : 'right');
   const u = av.body.userData as EnemyUserData;
   u.flashT = FLASH_TIME;
   u.recoilT = RECOIL_TIME;
@@ -410,6 +414,9 @@ export function updateAvatars(dt: number): void {
     u.gun.visible = !unarmed && !holdingKnife;
     if (!holdingKnife && isWeaponKey(av.lastWeapon) && av.lastWeapon !== 'knife') {
       displayHeldFirearm(u.gun, av.lastWeapon);
+      if (av.lastWeapon === 'elites' && u.flashT > 0 && av.firingHand) {
+        selectWorldPistolMuzzle(u.gun, av.firingHand);
+      }
     }
     av.knife.visible = holdingKnife;
     u.sinceShot += dt;

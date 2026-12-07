@@ -168,6 +168,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const dx = num(raw.dx, 1000),
         dy = num(raw.dy, 1000),
         dz = num(raw.dz, 1000);
+      const hand = raw.hand;
       if (
         weapon === null ||
         ox === null ||
@@ -175,10 +176,11 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
         oz === null ||
         dx === null ||
         dy === null ||
-        dz === null
+        dz === null ||
+        (hand !== undefined && (weapon !== 'elites' || (hand !== 'right' && hand !== 'left')))
       )
         return null;
-      return { t: 'shot', weapon, ox, oy, oz, dx, dy, dz };
+      return { t: 'shot', weapon, hand, ox, oy, oz, dx, dy, dz };
     }
     case 'hit': {
       const target = str(raw.target, 64);
@@ -289,6 +291,7 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
         t: 'shot',
         id,
         weapon: m.weapon,
+        hand: m.hand,
         ox: m.ox,
         oy: m.oy,
         oz: m.oz,

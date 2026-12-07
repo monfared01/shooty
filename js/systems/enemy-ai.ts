@@ -14,6 +14,8 @@ import { killEnemy } from './corpses';
 import { solveArm, lookQuat } from './enemy-rig';
 import { WEAPONS } from '../weapons/definitions';
 import type { FirearmKey } from '../weapons/catalog';
+import { selectWorldPistolMuzzle } from '../models/weapons/firearms';
+import { getDualPistolHand } from '../weapons/inventory';
 
 import { setEnemyHitFlash, LEG, ARM } from '../models/characters/enemy';
 
@@ -357,6 +359,7 @@ export function enemyShoot(enemy: THREE.Group): void {
   // Bots reload between their normal shots, so their combat cadence stays the same.
   const weapon = WEAPONS[u.weapon];
   if (u.ammo === 0) u.ammo = weapon.magSize;
+  if (u.weapon === 'elites') selectWorldPistolMuzzle(u.gun, getDualPistolHand(u.ammo));
   u.ammo--;
   triggerShotFx(enemy);
 

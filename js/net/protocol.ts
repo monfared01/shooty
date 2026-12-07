@@ -6,7 +6,7 @@
 import type { MapKey } from '../maps/definitions';
 import type { DroppedWeapon, FirearmLoadout, WeaponSlots } from '../weapons/inventory';
 import type { KitKey } from '../weapons/kits';
-import type { FirearmKey, WeaponKey } from '../weapons/types';
+import type { FirearmKey, FiringHand, WeaponKey } from '../weapons/types';
 
 export type TeamId = 0 | 1; // 0 = RED, 1 = BLUE
 export const TEAM_NAMES = ['RED', 'BLUE'] as const;
@@ -84,6 +84,7 @@ export type ClientMsg =
   | {
       t: 'shot';
       weapon: string;
+      hand?: FiringHand;
       ox: number;
       oy: number;
       oz: number;
@@ -107,6 +108,7 @@ export type HostMsg =
       t: 'shot';
       id: string;
       weapon: string;
+      hand?: FiringHand;
       ox: number;
       oy: number;
       oz: number;

@@ -5,7 +5,7 @@ import { clearCorpses } from './corpses';
 import { enemies } from '../entities/enemies';
 import { clearImpacts } from '../entities/impacts';
 import { game, getEquippedWeapon } from '../state';
-import type { WeaponKey } from '../weapons/types';
+import type { FiringHand, WeaponKey } from '../weapons/types';
 import type { FirearmKey } from '../weapons/catalog';
 import { sounds } from '../audio/sounds';
 import { hideSlideLegs } from '../models/slide-legs';
@@ -119,11 +119,17 @@ function requestWeaponAction(action: WeaponAction): boolean {
 
 // ---------------------------------------------------------------- shooting hooks (systems/shooting.ts)
 
-export function mpReportShot(weapon: string, origin: THREE.Vector3, dir: THREE.Vector3): void {
+export function mpReportShot(
+  weapon: string,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  hand?: FiringHand,
+): void {
   if (!session) return;
   sendLocalPose(session);
   session.sendShot({
     weapon,
+    ...(hand ? { hand } : {}),
     ox: origin.x,
     oy: origin.y,
     oz: origin.z,
@@ -319,7 +325,7 @@ function bind(s: Session): void {
         applyWeaponInventory(m.change.slots, m.change.equipped, m.change.pickedUp ?? undefined);
     }),
     s.on('shot', (m) => {
-      if (m.id !== s.myId) avatarShot(m.id, m.weapon);
+      if (m.id !== s.myId) avatarShot(m.id, m.weapon, m.hand);
     }),
     s.on('damage', (m) => {
       if (m.target === s.myId) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { scene, camera } from '../../core/scene';
-import { buildFirearmModel } from './firearms';
+import { buildFirearmModel, getDualPistols } from './firearms';
 import { buildKnifeViewmodel } from './knife';
 import type { WeaponKey } from '../../weapons/definitions';
 import { WEAPONS } from '../../weapons/definitions';
@@ -79,6 +79,13 @@ export function setActiveWeaponModel(key: WeaponKey): void {
     models.set(key, model);
   }
   gunGroup.add(model);
+  const dual = getDualPistols(model);
+  if (dual) {
+    for (const pistol of Object.values(dual)) {
+      pistol.recoil = 0;
+      pistol.flash.visible = false;
+    }
+  }
   gunGroup.userData.activeModel = model;
   gunGroup.userData.key = key;
   gunGroup.userData.flash = model.userData.flash;

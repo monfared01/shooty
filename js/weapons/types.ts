@@ -2,6 +2,7 @@ import { FIREARM_CATALOG, FIREARM_KEYS, type FirearmKey } from './catalog';
 
 export type { FirearmKey } from './catalog';
 export type WeaponKey = FirearmKey | 'knife';
+export type FiringHand = 'right' | 'left';
 export const WEAPON_MAG_SIZE = { knife: 0 } as Record<WeaponKey, number>;
 for (const key of FIREARM_KEYS) WEAPON_MAG_SIZE[key] = FIREARM_CATALOG[key].magazine;
 export type HitZone = 'head' | 'torso' | 'arm' | 'leg';

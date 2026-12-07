@@ -437,6 +437,7 @@ export class Host {
       t: 'shot',
       id,
       weapon: m.weapon,
+      ...(m.hand ? { hand: m.hand } : {}),
       ox: m.ox,
       oy: m.oy,
       oz: m.oz,

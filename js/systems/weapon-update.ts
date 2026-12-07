@@ -24,8 +24,15 @@ import { mapColliders } from '../world/map';
 import { applyWeaponInspect, cancelWeaponInspect } from './weapon-inspect';
 import { isMultiplayerWeaponActionPending } from './mp-game';
 import { KNIFE_SLASH, KNIFE_STAB } from '../weapons/melee';
+import { getDualPistols } from '../models/weapons/firearms';
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
+function fadeMuzzleFlash(flash: FlashMesh | undefined, dt: number): void {
+  if (!flash?.visible) return;
+  flash.material.opacity -= dt * 12;
+  if (flash.material.opacity <= 0) flash.visible = false;
+}
 
 // 0 = weapon ready, 1 = fully sprint-posed (eased so it blends in and out)
 let sprintT = 0;
@@ -99,6 +106,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   const holdingKnife = key === 'knife';
   const boltHand = WEAPONS[key].boltAction ? 'right' : 'left';
   const model = gunGroup.userData.activeModel as THREE.Object3D | undefined;
+  const dual = model && getDualPistols(model);
+  if (dual) {
+    for (const pistol of Object.values(dual)) {
+      pistol.group.position.z = pistol.recoil * 0.045;
+      pistol.group.rotation.x = pistol.recoil * 0.18;
+      pistol.recoil = Math.max(0, pistol.recoil - dt * 12);
+    }
+  }
 
   const switchElapsed = game.weapon.switching ? SWITCH_TIME - game.weapon.switchTimer : 0;
   if (
@@ -263,22 +278,20 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   // The viewmodel is attached to the camera, so player collision does not stop
   // its barrel. Lower and pull it back when the muzzle reaches solid scenery.
   const muzzle = gunGroup.userData.muzzle as THREE.Object3D | undefined;
-  let tuckTarget = 0;
+  const muzzles = dual ? [dual.right.muzzle, dual.left.muzzle] : muzzle ? [muzzle] : [];
   let wallRetreat = 0;
-  if (muzzle) {
-    muzzle.getWorldPosition(muzzlePosition);
+  for (const barrel of muzzles) {
+    barrel.getWorldPosition(muzzlePosition);
     muzzleDirection.subVectors(muzzlePosition, camera.position);
     const muzzleDistance = muzzleDirection.length();
     if (muzzleDistance > 0) {
       wallRay.set(camera.position, muzzleDirection.multiplyScalar(1 / muzzleDistance));
       wallRay.far = muzzleDistance + 0.08;
       const hit = wallRay.intersectObjects(mapColliders, false)[0];
-      if (hit) {
-        wallRetreat = Math.max(0, muzzleDistance + 0.08 - hit.distance);
-        tuckTarget = smooth(0, 0.85, wallRetreat);
-      }
+      if (hit) wallRetreat = Math.max(wallRetreat, muzzleDistance + 0.08 - hit.distance);
     }
   }
+  const tuckTarget = smooth(0, 0.85, wallRetreat);
   wallTuck += (tuckTarget - wallTuck) * (1 - Math.exp(-dt * (tuckTarget > wallTuck ? 20 : 12)));
   gunGroup.position.z += Math.min(wallRetreat, 0.85);
   gunGroup.position.y -= wallTuck * 1.6;
@@ -288,7 +301,14 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
 
   // reload: mags, left hand and slide/bolt (animations.js); rest pose when not reloading
   if (holdingKnife) poseKnifeHands(Math.max(0, baseGunY - gunGroup.position.y), knifeSwing);
-  else if (model) applyReloadPose(model, pose, game.weapon.reloading);
+  else if (model) {
+    applyReloadPose(model, pose, game.weapon.reloading);
+    if (dual) {
+      const leftHand = model.userData.leftHand as THREE.Group;
+      leftHand.position.z += dual.left.group.position.z;
+      leftHand.rotation.x = -0.29 + dual.left.group.rotation.x;
+    }
+  }
 
   // ---- shoot ----
   const stabbing = getEquippedWeapon() === 'knife' && input.secondaryDown;
@@ -309,9 +329,6 @@ export function updateWeapon(dt: number, moving: boolean, sprinting: boolean): v
   }
 
   // muzzle flash decay
-  const flash = gunGroup.userData.flash as FlashMesh | undefined;
-  if (flash && flash.visible) {
-    flash.material.opacity -= dt * 12;
-    if (flash.material.opacity <= 0) flash.visible = false;
-  }
+  fadeMuzzleFlash(gunGroup.userData.flash as FlashMesh | undefined, dt);
+  fadeMuzzleFlash(dual?.left.flash, dt);
 }

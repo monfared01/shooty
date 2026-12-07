@@ -11,6 +11,7 @@ import { WEAPONS, zoneDamage } from '../weapons/definitions';
 import { sounds } from '../audio/sounds';
 import { updateHUD, showHitMarker } from '../ui/hud';
 import { gunGroup } from '../models/weapons/viewmodel';
+import { getDualPistols, type DualPistol } from '../models/weapons/firearms';
 import { mapColliders } from '../world/map';
 import { spawnEnemies } from '../entities/enemies';
 import { registerKill, isUsingArmor } from './armor';
@@ -22,12 +23,13 @@ import { getAvatarHitMeshes } from '../net/remote-players';
 import { mpReportShot, mpRegisterHit } from './mp-game';
 import { startReload } from './weapon-actions';
 import { KNIFE_SLASH, KNIFE_STAB } from '../weapons/melee';
+import { getDualPistolHand } from '../weapons/inventory';
 
 const GUNSHOT_HEARING = 14; // enemies this close hear an unsuppressed shot
 
 type FlashMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-function fireGun(): boolean {
+function fireGun(pistol?: DualPistol): boolean {
   if (game.weapon.ammo <= 0) {
     sounds.empty();
     game.weapon.shootCooldown = 0.2;
@@ -49,10 +51,11 @@ function fireGun(): boolean {
   updateHUD();
 
   // recoil (viewmodel animation)
-  game.weapon.recoilVel += weapon.recoilKick;
+  if (pistol) pistol.recoil = 1;
+  else game.weapon.recoilVel += weapon.recoilKick;
 
   // muzzle flash
-  const flash = gunGroup.userData.flash as FlashMesh | undefined;
+  const flash = pistol?.flash ?? (gunGroup.userData.flash as FlashMesh | undefined);
   if (flash) {
     flash.visible = true;
     flash.material.opacity = 1;
@@ -77,12 +80,16 @@ export function shoot(sprintingOrSliding = false, heavy = false): void {
   )
     return;
   const weapon = WEAPONS[key];
+  const model = gunGroup.userData.activeModel as THREE.Object3D | undefined;
+  const dual = key === 'elites' && model ? getDualPistols(model) : undefined;
+  const firingHand = dual ? getDualPistolHand(game.weapon.ammo) : undefined;
+  const firingPistol = firingHand && dual?.[firingHand];
   const melee = key === 'knife' ? (heavy ? KNIFE_STAB : KNIFE_SLASH) : null;
   if (melee) {
     game.weapon.knifeAttack = heavy ? 'stab' : 'slash';
     game.weapon.shootCooldown = melee.cooldown;
     weapon.sound();
-  } else if (!fireGun()) return;
+  } else if (!fireGun(firingPistol)) return;
 
   // ray from camera, using the same recoiled view angles the camera shows
   const view = getViewAngles(player.pitch, player.yaw);
@@ -108,7 +115,11 @@ export function shoot(sprintingOrSliding = false, heavy = false): void {
   if (mp) {
     // remote avatars of BOTH teams stop bullets; only the other team takes damage (mpRegisterHit)
     enemyMeshes.push(...getAvatarHitMeshes());
-    mpReportShot(key, camera.position, new THREE.Vector3(0, 0, -1).applyEuler(rotation));
+    const direction = new THREE.Vector3(0, 0, -1).applyEuler(rotation);
+    // Let the active muzzle converge on the same crosshair aim point as the shot.
+    const origin = firingPistol?.muzzle.getWorldPosition(new THREE.Vector3()) ?? camera.position;
+    if (firingPistol) direction.multiplyScalar(100).add(camera.position).sub(origin).normalize();
+    mpReportShot(key, origin, direction, firingHand);
   } else {
     for (const e of enemies) {
       e.traverseVisible((child: THREE.Object3D) => {
