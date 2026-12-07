@@ -162,9 +162,49 @@ export function getMapDefinition(key: MapKey): MapDefinition {
 // ---------- layout queries (used by collision, spawning, AI) ----------
 
 function inSlab(s: SlabDef, x: number, z: number): boolean {
-  return (
-    x > s.x - s.width / 2 && x < s.x + s.width / 2 && z > s.z - s.depth / 2 && z < s.z + s.depth / 2
-  );
+  if (
+    x <= s.x - s.width / 2 ||
+    x >= s.x + s.width / 2 ||
+    z <= s.z - s.depth / 2 ||
+    z >= s.z + s.depth / 2
+  ) {
+    return false;
+  }
+  return !s.openings?.some((o) => x > o.minX && x < o.maxX && z > o.minZ && z < o.maxZ);
+}
+
+interface Rect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function slabSections(s: SlabDef): Rect[] {
+  let sections: Rect[] = [
+    {
+      minX: s.x - s.width / 2,
+      maxX: s.x + s.width / 2,
+      minZ: s.z - s.depth / 2,
+      maxZ: s.z + s.depth / 2,
+    },
+  ];
+  for (const opening of s.openings ?? []) {
+    sections = sections.flatMap((section) => {
+      const minX = Math.max(section.minX, opening.minX);
+      const maxX = Math.min(section.maxX, opening.maxX);
+      const minZ = Math.max(section.minZ, opening.minZ);
+      const maxZ = Math.min(section.maxZ, opening.maxZ);
+      if (minX >= maxX || minZ >= maxZ) return [section];
+      const pieces: Rect[] = [];
+      if (section.minZ < minZ) pieces.push({ ...section, maxZ: minZ });
+      if (maxZ < section.maxZ) pieces.push({ ...section, minZ: maxZ });
+      if (section.minX < minX) pieces.push({ minX: section.minX, maxX: minX, minZ, maxZ });
+      if (maxX < section.maxX) pieces.push({ minX: maxX, maxX: section.maxX, minZ, maxZ });
+      return pieces;
+    });
+  }
+  return sections;
 }
 
 function inRamp(r: RampDef, x: number, z: number): boolean {
@@ -176,7 +216,9 @@ function inPitRect(p: PitDef, x: number, z: number): boolean {
 }
 
 function rampHeight(r: RampDef, x: number, z: number): number {
-  const t = r.axis === 'x' ? (x - r.minX) / (r.maxX - r.minX) : (z - r.minZ) / (r.maxZ - r.minZ);
+  const coordinateT =
+    r.axis === 'x' ? (x - r.minX) / (r.maxX - r.minX) : (z - r.minZ) / (r.maxZ - r.minZ);
+  const t = r.reverse ? 1 - coordinateT : coordinateT;
   return r.yMin + (r.yMax - r.yMin) * Math.max(0, Math.min(1, t));
 }
 
@@ -236,6 +278,54 @@ export function collidesWithProp(x: number, z: number, radius: number, y: number
     if (dx * dx + dz * dz < rr * rr) return true;
   }
   return false;
+}
+
+function rectPenetration(x: number, z: number, rect: Rect, radius: number): number {
+  return Math.max(
+    0,
+    Math.min(
+      x - (rect.minX - radius),
+      rect.maxX + radius - x,
+      z - (rect.minZ - radius),
+      rect.maxZ + radius - z,
+    ),
+  );
+}
+
+// Used when a falling character has entered a solid from above. The amount of
+// horizontal overlap lets movement away from that solid remain possible.
+export function getMapCollisionPenetration(
+  x: number,
+  z: number,
+  radius: number,
+  y: number,
+): number {
+  const head = y + 1.8;
+  let penetration = 0;
+  for (const slab of activeMap.slabs) {
+    if (y >= slab.top - 0.3 || head <= slab.base) continue;
+    for (const section of slabSections(slab)) {
+      penetration += rectPenetration(x, z, section, 0);
+    }
+  }
+  for (const ramp of activeMap.ramps) {
+    const surface = rampHeight(ramp, x, z);
+    const base = Math.min(ramp.yMin, ramp.yMax) - 0.2;
+    if (y >= surface - 0.35 || head <= base) continue;
+    penetration += rectPenetration(x, z, ramp, radius);
+  }
+  for (const box of propBoxes) {
+    if (y >= box.y1 - 0.3 || head <= box.y0) continue;
+    penetration += rectPenetration(x, z, box, radius);
+  }
+  for (const cylinder of propCylinders) {
+    if (y >= cylinder.y1 - 0.3 || head <= cylinder.y0) continue;
+    penetration += Math.max(
+      0,
+      cylinder.radius + radius - Math.hypot(x - cylinder.x, z - cylinder.z),
+    );
+  }
+  return penetration;
 }
 
 // Highest walkable surface at (x, z) that is reachable from feet height `yRef`.
@@ -365,15 +455,24 @@ function buildFloor(): void {
 function buildPlatforms(): void {
   for (const s of activeMap.slabs) {
     const thickness = s.top - s.base;
-    const mesh = new THREE.Mesh(
-      worldUV(new THREE.BoxGeometry(s.width, thickness, s.depth), [3, 3, 1, 3, 3, 3]),
-      [wallMat, wallMat, steelMat, wallMat, wallMat, wallMat],
-    );
-    mesh.position.set(s.x, (s.base + s.top) / 2, s.z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    platformGroup.add(mesh);
-    mapColliders.push(mesh);
+    for (const section of slabSections(s)) {
+      const width = section.maxX - section.minX;
+      const depth = section.maxZ - section.minZ;
+      if (width <= 0 || depth <= 0) continue;
+      const mesh = new THREE.Mesh(
+        worldUV(new THREE.BoxGeometry(width, thickness, depth), [3, 3, 1, 3, 3, 3]),
+        [wallMat, wallMat, steelMat, wallMat, wallMat, wallMat],
+      );
+      mesh.position.set(
+        (section.minX + section.maxX) / 2,
+        (s.base + s.top) / 2,
+        (section.minZ + section.maxZ) / 2,
+      );
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      platformGroup.add(mesh);
+      mapColliders.push(mesh);
+    }
   }
 
   for (const r of activeMap.ramps) {
@@ -391,6 +490,8 @@ function buildPlatforms(): void {
       const base = Math.min(r.yMin, r.yMax) - 0.15;
       for (let i = 0; i < count; i++) {
         const t = (i + 1) / count;
+        // Step positions run from the low end toward the high end. For a
+        // reversed ramp that means moving from max coordinate back to min.
         const top = r.yMin + (r.yMax - r.yMin) * t;
         const h = top - base;
         const mesh = new THREE.Mesh(
@@ -401,9 +502,17 @@ function buildPlatforms(): void {
           [wallMat, wallMat, steelMat, wallMat, hazardMat, hazardMat],
         );
         mesh.position.set(
-          alongX ? r.minX + seg * (i + 0.5) : (r.minX + r.maxX) / 2,
+          alongX
+            ? r.reverse
+              ? r.maxX - seg * (i + 0.5)
+              : r.minX + seg * (i + 0.5)
+            : (r.minX + r.maxX) / 2,
           base + h / 2,
-          alongX ? (r.minZ + r.maxZ) / 2 : r.minZ + seg * (i + 0.5),
+          alongX
+            ? (r.minZ + r.maxZ) / 2
+            : r.reverse
+              ? r.maxZ - seg * (i + 0.5)
+              : r.minZ + seg * (i + 0.5),
         );
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -430,8 +539,9 @@ function buildPlatforms(): void {
       midY - (Math.cos(angle) * thickness) / 2,
       (r.minZ + r.maxZ) / 2,
     );
-    if (alongX) mesh.rotation.z = r.yMax >= r.yMin ? angle : -angle;
-    else mesh.rotation.x = r.yMax >= r.yMin ? -angle : angle;
+    const risingTowardMax = r.yMax >= r.yMin !== Boolean(r.reverse);
+    if (alongX) mesh.rotation.z = risingTowardMax ? angle : -angle;
+    else mesh.rotation.x = risingTowardMax ? -angle : angle;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     platformGroup.add(mesh);

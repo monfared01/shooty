@@ -1,5 +1,14 @@
 import { border, lowWall } from './geometry';
-import type { MapDefinition, Wall, SlabDef, RampDef, PitDef, WindowDef, PropDef } from './types';
+import type {
+  MapDefinition,
+  Wall,
+  SlabDef,
+  SlabOpening,
+  RampDef,
+  PitDef,
+  WindowDef,
+  PropDef,
+} from './types';
 
 // ---------- parametric buildings (walls, windows, floors, roofs, basements) ----------
 
@@ -25,6 +34,13 @@ interface BuildingSpec {
   windowWidth?: number;
   windowGap?: number;
   basement?: { depth: number; stair: RampDef };
+  stairwell?: StairwellSpec;
+}
+
+interface StairwellSpec {
+  minZ: number;
+  maxZ: number;
+  firstSide: 'east' | 'west';
 }
 
 interface BuildingParts {
@@ -72,6 +88,9 @@ function makeBuilding(spec: BuildingSpec): BuildingParts {
   const cz = (z0 + z1) / 2;
   const spanX = x1 - x0;
   const spanZ = z1 - z0;
+  const roofY = storeys * H;
+  const floorSlabThickness = 0.2;
+  const stairwell = spec.stairwell;
   const sides: Side[] = ['north', 'south', 'east', 'west'];
 
   const sideSpan = (side: Side): [number, number] =>
@@ -92,17 +111,146 @@ function makeBuilding(spec: BuildingSpec): BuildingParts {
     if (w) parts.walls.push(w);
   };
 
+  // Each floor's stairs sit against a different building wall. The west and
+  // east flights are separated by the room, rather than sharing a stairwell.
+  const stairWidth = 2.4;
+  const westLane: SlabOpening | undefined = stairwell
+    ? {
+        minX: x0 + t / 2,
+        maxX: x0 + t / 2 + stairWidth,
+        minZ: stairwell.minZ,
+        maxZ: stairwell.maxZ,
+      }
+    : undefined;
+  const eastLane: SlabOpening | undefined = stairwell
+    ? {
+        minX: x1 - t / 2 - stairWidth,
+        maxX: x1 - t / 2,
+        minZ: stairwell.minZ,
+        maxZ: stairwell.maxZ,
+      }
+    : undefined;
+  const firstLane = stairwell?.firstSide === 'west' ? westLane : eastLane;
+  const secondLane = stairwell?.firstSide === 'west' ? eastLane : westLane;
+  // The third flight runs along the north wall, perpendicular to both.
+  const northLane: SlabOpening | undefined =
+    storeys > 2
+      ? {
+          minX: x1 - t / 2 - 8.6,
+          maxX: x1 - t / 2 - 1.6,
+          minZ: z0 + t / 2,
+          maxZ: z0 + t / 2 + 2.2,
+        }
+      : undefined;
+
   // Intermediate floors and the roof are solid slabs that double as ceilings.
   for (let f = 1; f <= storeys; f++) {
     const top = f * H;
+    const openings: SlabOpening[] = stairwell
+      ? f === 1
+        ? [firstLane!, ...(storeys > 1 ? [secondLane!] : [])]
+        : [...(f === 2 && secondLane ? [secondLane] : []), ...(northLane ? [northLane] : [])]
+      : [];
     parts.slabs.push({
       x: cx,
       z: cz,
       width: spanX + t,
       depth: spanZ + t,
-      base: top - 0.2,
+      base: top - floorSlabThickness,
       top,
+      ...(openings.length ? { openings } : {}),
     });
+  }
+
+  // The floor between the flights stays solid and walkable.
+  if (stairwell) {
+    for (let f = 0; f < storeys; f++) {
+      if (f === 2 && northLane) {
+        parts.ramps.push({
+          ...northLane,
+          axis: 'x',
+          yMin: f * H,
+          yMax: (f + 1) * H,
+          reverse: true,
+          steps: true,
+        });
+        continue;
+      }
+      const lane = f === 0 ? firstLane! : secondLane!;
+      parts.ramps.push({
+        minX: lane.minX,
+        maxX: lane.maxX,
+        minZ: stairwell.minZ,
+        maxZ: stairwell.maxZ,
+        axis: 'z',
+        yMin: f * H,
+        yMax: (f + 1) * H,
+        reverse: f % 2 === 1,
+        steps: true,
+      });
+    }
+
+    // Walls touch the stair sides through the final step and stop at the
+    // underside of the floor above, keeping their caps out of the floor.
+    const wallThickness = 0.15;
+    const hallwayMidZ = (stairwell.minZ + stairwell.maxZ) / 2;
+    const hallwayLength = stairwell.maxZ - stairwell.minZ;
+    const firstInnerEdge = stairwell.firstSide === 'west' ? firstLane!.maxX : firstLane!.minX;
+    parts.walls.push([
+      firstInnerEdge,
+      hallwayMidZ,
+      wallThickness,
+      hallwayLength,
+      0,
+      H - floorSlabThickness,
+    ]);
+    if (storeys > 1) {
+      const secondInnerEdge = stairwell.firstSide === 'west' ? secondLane!.minX : secondLane!.maxX;
+      parts.walls.push([
+        secondInnerEdge,
+        hallwayMidZ,
+        wallThickness,
+        hallwayLength,
+        H,
+        2 * H - floorSlabThickness,
+      ]);
+    }
+    if (northLane) {
+      parts.walls.push([
+        (northLane.minX + northLane.maxX) / 2,
+        northLane.maxZ,
+        northLane.maxX - northLane.minX,
+        wallThickness,
+        2 * H,
+        3 * H - floorSlabThickness,
+      ]);
+    }
+
+    // Landings bridge flights on opposite walls at each upper floor.
+    for (let f = 1; f <= storeys; f++) {
+      if (f === 3 && northLane) {
+        parts.slabs.push({
+          x: northLane.minX - 0.5,
+          z: (northLane.minZ + northLane.maxZ) / 2,
+          width: 1.8,
+          depth: northLane.maxZ - northLane.minZ,
+          base: f * H - floorSlabThickness,
+          top: f * H,
+        });
+        continue;
+      }
+      const atMaxZ = f % 2 === 1;
+      const landingDepth = 1.8;
+      const landingZ = atMaxZ ? stairwell.maxZ + 0.5 : stairwell.minZ - 0.5;
+      parts.slabs.push({
+        x: cx,
+        z: landingZ,
+        width: spanX - t,
+        depth: landingDepth,
+        base: f * H - floorSlabThickness,
+        top: f * H,
+      });
+    }
   }
 
   // Facades: solid lintel, sill and window-band strips with real openings.
@@ -162,6 +310,21 @@ function makeBuilding(spec: BuildingSpec): BuildingParts {
     }
   }
 
+  // Low roof parapets provide standing and crouched cover without hiding a
+  // standing player's view over the skyline.
+  const parapetHeight = 1.15;
+  pushWall('north', x0, x1, roofY, roofY + parapetHeight);
+  pushWall('south', x0, x1, roofY, roofY + parapetHeight);
+  pushWall('east', z0, z1, roofY, roofY + parapetHeight);
+  pushWall('west', z0, z1, roofY, roofY + parapetHeight);
+  const capBase = roofY + parapetHeight - 0.1;
+  parts.slabs.push(
+    { x: cx, z: z0, width: spanX, depth: t, base: capBase, top: roofY + parapetHeight },
+    { x: cx, z: z1, width: spanX, depth: t, base: capBase, top: roofY + parapetHeight },
+    { x: x0, z: cz, width: t, depth: spanZ, base: capBase, top: roofY + parapetHeight },
+    { x: x1, z: cz, width: t, depth: spanZ, base: capBase, top: roofY + parapetHeight },
+  );
+
   // Basement: sealed room under the footprint, reached by a stair through a hole.
   if (spec.basement) {
     const d = spec.basement.depth;
@@ -200,6 +363,7 @@ const BUILDING_A = makeBuilding({
     { side: 'north', center: 5, width: 5, floor: 1 }, // exterior stairs to floor 1
   ],
   windows: true,
+  stairwell: { minZ: -25, maxZ: -18, firstSide: 'west' },
   basement: {
     depth: 3,
     stair: { minX: -33, maxX: -29, minZ: -27, maxZ: -21, axis: 'z', yMin: -3, yMax: 0 },
@@ -220,6 +384,7 @@ const BUILDING_B = makeBuilding({
     { side: 'west', center: 10, width: 5, floor: 1 }, // exterior stairs to floor 1
   ],
   windows: true,
+  stairwell: { minZ: -27, maxZ: -20, firstSide: 'west' },
   basement: {
     depth: 3,
     stair: { minX: 18, maxX: 22, minZ: -26, maxZ: -20, axis: 'z', yMin: -3, yMax: 0 },
@@ -240,6 +405,7 @@ const BUILDING_C = makeBuilding({
     { side: 'north', center: 14, width: 6 },
   ],
   windows: false,
+  stairwell: { minZ: 22, maxZ: 29, firstSide: 'west' },
 });
 
 // A small suburban house.
@@ -256,19 +422,37 @@ const BUILDING_D = makeBuilding({
     { side: 'north', center: 6, width: 2.5 },
   ],
   windows: true,
+  stairwell: { minZ: 16, maxZ: 23, firstSide: 'east' },
 });
 
-const BUILDINGS = [BUILDING_A, BUILDING_B, BUILDING_C, BUILDING_D];
+// Three-storey office building on the central avenue.
+const BUILDING_E = makeBuilding({
+  x0: -16,
+  x1: -2,
+  z0: -11,
+  z1: 5,
+  storeys: 3,
+  floorHeight: 3.2,
+  thickness: 0.6,
+  doors: [
+    { side: 'south', center: 7, width: 3.2 },
+    { side: 'west', center: 8, width: 3 },
+  ],
+  windows: true,
+  stairwell: { minZ: -7, maxZ: 0, firstSide: 'east' },
+});
+
+const BUILDINGS = [BUILDING_A, BUILDING_B, BUILDING_C, BUILDING_D, BUILDING_E];
 
 const DOWNTOWN_WALLS: Wall[] = [
   ...border(80),
   ...BUILDINGS.flatMap((b) => b.walls),
   // street cover / planters
-  lowWall(-2, -6, 4, 1),
+  lowWall(2, -12, 4, 1),
   lowWall(6, 4, 4, 1),
-  lowWall(-8, 8, 1, 4),
+  lowWall(-6, 10, 1, 4),
   lowWall(8, 8, 1, 4),
-  lowWall(-12, 0, 1, 5),
+  lowWall(-19, 0, 1, 5),
   lowWall(10, -2, 1, 5),
   lowWall(-6, -20, 5, 1),
   lowWall(2, -24, 5, 1),
@@ -296,9 +480,9 @@ const DOWNTOWN_PROPS: PropDef[] = [
   { kind: 'streetlight', x: 10, z: 4 },
   { kind: 'streetlight', x: -10, z: 10 },
   { kind: 'streetlight', x: 2, z: -30 },
-  { kind: 'barrier', x: -4, z: -8, rot: 0 },
+  { kind: 'barrier', x: 2, z: -8, rot: 0 },
   { kind: 'barrier', x: 6, z: 2, rot: 0.4 },
-  { kind: 'barrier', x: -10, z: 6, rot: -0.3 },
+  { kind: 'barrier', x: -13, z: 9, rot: -0.3 },
   { kind: 'crate', x: 12, z: 8 },
   { kind: 'crate', x: 13, z: 8.8, scale: 0.8 },
   { kind: 'crate', x: -20, z: 14 },
@@ -307,9 +491,9 @@ const DOWNTOWN_PROPS: PropDef[] = [
   { kind: 'crate', x: -22, z: 0, scale: 0.9 },
   // upper-floor accents
   { kind: 'crate', x: -30, z: -24, y: 3.2, scale: 0.9 },
-  { kind: 'barrier', x: -25, z: -19, y: 3.2, rot: 0.2, scale: 0.8 },
+  { kind: 'barrier', x: -31.5, z: -19.5, y: 3.2, rot: 0.2, scale: 0.8 },
   { kind: 'crate', x: 24, z: -20, y: 3.2, scale: 0.9 },
-  { kind: 'barrier', x: 30, z: -25, y: 3.2, rot: -0.4, scale: 0.8 },
+  { kind: 'barrier', x: 20, z: -24, y: 3.2, rot: -0.4, scale: 0.8 },
   { kind: 'crate', x: 18, z: -15, y: 6.4, scale: 0.9 },
   // basement clutter (under the buildings)
   { kind: 'crate', x: -35, z: -18, y: -3, scale: 0.9 },
@@ -323,7 +507,7 @@ const DOWNTOWN_PROPS: PropDef[] = [
 export const DOWNTOWN: MapDefinition = {
   id: 'downtown',
   name: 'DOWNTOWN',
-  desc: 'Two real two-storey buildings with staircases and basements',
+  desc: 'A downtown block with five buildings, interior stairs, rooftop cover, and basements',
   style: 'city',
   size: 80,
   teamSpawns: [

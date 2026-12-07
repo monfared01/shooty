@@ -16,11 +16,20 @@ export interface SlabDef {
   depth: number;
   base: number;
   top: number;
+  openings?: SlabOpening[];
 }
 
-// A straight ramp. `yMin`/`yMax` are the surface heights at the low/high end of
-// `axis` (min coordinate / max coordinate). `steps` renders a stepped staircase
-// (collision still follows the smooth ramp).
+export interface SlabOpening {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+// A straight ramp. `yMin`/`yMax` are the low/high surface heights. By default
+// the ramp rises toward the max coordinate on `axis`; `reverse` makes it rise
+// toward the min coordinate. `steps` renders a staircase while collision
+// follows the same ramp surface.
 export interface RampDef {
   minX: number;
   maxX: number;
@@ -29,6 +38,7 @@ export interface RampDef {
   axis: 'x' | 'z';
   yMin: number;
   yMax: number;
+  reverse?: boolean;
   steps?: boolean;
 }
 
