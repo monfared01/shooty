@@ -1,7 +1,8 @@
 // COD-style scope for weapons with `scoped: true` (the assault rifle).
 // The overlay (#scopeOverlay, markup + CSS in index.html / assets/styles.css) is a
-// black mask with a circular window; it fades in as the ADS blend goes 0.75 -> 1.
-// When the scope is fully shown the gun viewmodel is hidden.
+// black mask with a circular window that fades in as the ADS blend rises.
+// The viewmodel fades out alongside it for a smooth handoff.
+import * as THREE from 'three';
 import { game } from '../state';
 import { WEAPONS } from '../weapons/definitions';
 import { gunGroup } from '../models/weapons/viewmodel';
@@ -15,9 +16,17 @@ export interface ScopeSway {
 
 const overlayEl = document.getElementById('scopeOverlay') as HTMLElement;
 
-const SCOPE_FADE_START = 0.75; // overlay starts fading in at this ADS blend
-const GUN_HIDE_AT = 0.85; // viewmodel hidden once the scope is fully shown
+const SCOPE_FADE_START = 0.4; // fade the mask in while the camera zooms into the scope
+const GUN_HIDE_AT = 0.78;
 const SWAY_AMP = 0.0015; // rad, peak breathing sway while scoped
+
+interface MaterialState {
+  opacity: number;
+  transparent: boolean;
+  depthWrite: boolean;
+}
+
+const originalMaterialState = new WeakMap<THREE.Material, MaterialState>();
 
 let adsNow = 0; // last ADS blend seen by updateScope
 let shownOpacity = '0'; // cached overlay opacity string (avoids style writes every frame)
@@ -39,9 +48,36 @@ function setOverlay(opacity: number): void {
   }
 }
 
+function setViewmodelOpacity(opacity: number): void {
+  gunGroup.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      let original = originalMaterialState.get(material);
+      if (!original) {
+        original = {
+          opacity: material.opacity,
+          transparent: material.transparent,
+          depthWrite: material.depthWrite,
+        };
+        originalMaterialState.set(material, original);
+      }
+      const fade = Math.min(1, Math.max(0, opacity));
+      const transparent = original.transparent || fade < 1;
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
+        material.needsUpdate = true;
+      }
+      material.opacity = original.opacity * fade;
+      material.depthWrite = fade < 1 ? false : original.depthWrite;
+    }
+  });
+}
+
 // Cancels the scope immediately (no fade) and gives the gun back to the player.
 function forceScopeOff(): void {
   setOverlay(0);
+  setViewmodelOpacity(1);
   gunGroup.visible = true;
 }
 
@@ -57,10 +93,12 @@ export function updateScope(adsT: number): void {
     !game.weapon.reloading &&
     !game.weapon.switching;
 
-  setOverlay(active ? smoothstep(SCOPE_FADE_START, GUN_HIDE_AT, adsT) : 0);
+  const overlayOpacity = active ? smoothstep(SCOPE_FADE_START, GUN_HIDE_AT, adsT) : 0;
+  const viewmodelOpacity = active ? 1 - overlayOpacity : 1;
+  setOverlay(overlayOpacity);
+  setViewmodelOpacity(viewmodelOpacity);
 
-  if (active && adsT >= GUN_HIDE_AT) gunGroup.visible = false;
-  else if (!active || adsT < SCOPE_FADE_START) gunGroup.visible = true;
+  gunGroup.visible = true;
 }
 
 // Breathing sway added to the view angles (see recoil.js getViewAngles).
